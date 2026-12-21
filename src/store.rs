@@ -1,0 +1,199 @@
+use std::path::Path;
+use std::time::Duration;
+
+use rusqlite::{params, Connection};
+
+use crate::event::Event;
+use crate::Result;
+
+/// Forward-only migrations. Index i takes the database from version i to i+1.
+const MIGRATIONS: &[&str] = &["
+    CREATE TABLE events (
+        id          INTEGER PRIMARY KEY,
+        session_id  TEXT NOT NULL,
+        event       TEXT NOT NULL,
+        tool_name   TEXT,
+        tool_use_id TEXT,
+        ts_ms       INTEGER NOT NULL,
+        cwd         TEXT,
+        payload     TEXT NOT NULL
+    );
+    CREATE INDEX events_session ON events (session_id, ts_ms, id);
+    CREATE INDEX events_tool_use ON events (tool_use_id) WHERE tool_use_id IS NOT NULL;
+"];
+
+pub struct Store {
+    conn: Connection,
+}
+
+impl Store {
+    /// Open (creating if needed) the database and bring its schema up to date.
+    pub fn open(path: &Path) -> Result<Store> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let conn = Connection::open(path)?;
+        // Hooks run concurrently; wait briefly instead of failing on a lock.
+        conn.busy_timeout(Duration::from_millis(2000))?;
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        conn.pragma_update(None, "synchronous", "NORMAL")?;
+        migrate(&conn, MIGRATIONS.len())?;
+        Ok(Store { conn })
+    }
+
+    pub fn insert(&self, e: &Event) -> Result<()> {
+        self.conn
+            .prepare_cached(
+                "INSERT INTO events (session_id, event, tool_name, tool_use_id, ts_ms, cwd, payload)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            )?
+            .execute(params![
+                e.session_id,
+                e.name,
+                e.tool_name,
+                e.tool_use_id,
+                e.ts_ms,
+                e.cwd,
+                e.payload
+            ])?;
+        Ok(())
+    }
+
+    pub fn count(&self) -> Result<i64> {
+        Ok(self
+            .conn
+            .query_row("SELECT COUNT(*) FROM events", [], |r| r.get(0))?)
+    }
+
+    /// Events of one session in recording order.
+    pub fn session_events(&self, session_id: &str) -> Result<Vec<Event>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT session_id, event, tool_name, tool_use_id, ts_ms, cwd, payload
+             FROM events WHERE session_id = ?1 ORDER BY ts_ms, id",
+        )?;
+        let rows = stmt.query_map([session_id], |r| {
+            Ok(Event {
+                session_id: r.get(0)?,
+                name: r.get(1)?,
+                tool_name: r.get(2)?,
+                tool_use_id: r.get(3)?,
+                ts_ms: r.get(4)?,
+                cwd: r.get(5)?,
+                payload: r.get(6)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    pub fn schema_version(&self) -> Result<usize> {
+        Ok(user_version(&self.conn)?)
+    }
+}
+
+fn user_version(conn: &Connection) -> rusqlite::Result<usize> {
+    conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+        .map(|v| v as usize)
+}
+
+/// Apply migrations up to `target`. Refuses a database written by a newer build.
+fn migrate(conn: &Connection, target: usize) -> Result<()> {
+    let current = user_version(conn)?;
+    if current > MIGRATIONS.len() {
+        return Err(format!(
+            "database schema v{current} is newer than this build (v{})",
+            MIGRATIONS.len()
+        )
+        .into());
+    }
+    for (i, sql) in MIGRATIONS.iter().enumerate().take(target).skip(current) {
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(sql)?;
+        tx.pragma_update(None, "user_version", (i + 1) as i64)?;
+        tx.commit()?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn event(session: &str, name: &str, ts: i64) -> Event {
+        Event {
+            session_id: session.into(),
+            name: name.into(),
+            tool_name: None,
+            tool_use_id: None,
+            ts_ms: ts,
+            cwd: Some("/work".into()),
+            payload: format!(r#"{{"hook_event_name":"{name}"}}"#),
+        }
+    }
+
+    #[test]
+    fn open_creates_schema_at_latest_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("nested/events.db")).unwrap();
+        assert_eq!(store.schema_version().unwrap(), MIGRATIONS.len());
+        assert_eq!(store.count().unwrap(), 0);
+    }
+
+    #[test]
+    fn wal_mode_is_enabled() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("e.db");
+        let _store = Store::open(&path).unwrap();
+        let conn = Connection::open(&path).unwrap();
+        let mode: String = conn
+            .query_row("PRAGMA journal_mode", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(mode, "wal");
+    }
+
+    #[test]
+    fn inserted_events_round_trip_in_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("e.db")).unwrap();
+        store.insert(&event("a", "SessionStart", 10)).unwrap();
+        store.insert(&event("b", "SessionStart", 11)).unwrap();
+        store.insert(&event("a", "Stop", 20)).unwrap();
+        let got = store.session_events("a").unwrap();
+        assert_eq!(got.len(), 2);
+        assert_eq!(got[0], event("a", "SessionStart", 10));
+        assert_eq!(got[1].name, "Stop");
+        assert_eq!(store.count().unwrap(), 3);
+    }
+
+    #[test]
+    fn reopening_is_idempotent_and_keeps_data() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("e.db");
+        Store::open(&path)
+            .unwrap()
+            .insert(&event("a", "Stop", 1))
+            .unwrap();
+        let again = Store::open(&path).unwrap();
+        assert_eq!(again.count().unwrap(), 1);
+    }
+
+    #[test]
+    fn migrate_upgrades_an_older_database() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate(&conn, 0).unwrap();
+        assert_eq!(user_version(&conn).unwrap(), 0);
+        migrate(&conn, MIGRATIONS.len()).unwrap();
+        assert_eq!(user_version(&conn).unwrap(), MIGRATIONS.len());
+    }
+
+    #[test]
+    fn a_newer_schema_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("e.db");
+        let conn = Connection::open(&path).unwrap();
+        conn.pragma_update(None, "user_version", MIGRATIONS.len() as i64 + 1)
+            .unwrap();
+        drop(conn);
+        let err = Store::open(&path).err().unwrap().to_string();
+        assert!(err.contains("newer"), "{err}");
+    }
+}
