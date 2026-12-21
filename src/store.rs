@@ -27,6 +27,15 @@ const MIGRATIONS: &[&str] = &[
 ",
 ];
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct SessionSummary {
+    pub id: String,
+    pub first_ms: i64,
+    pub last_ms: i64,
+    pub events: i64,
+    pub tool_calls: i64,
+}
+
 pub struct Store {
     conn: Connection,
 }
@@ -90,6 +99,39 @@ impl Store {
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// All sessions, oldest first.
+    pub fn sessions(&self) -> Result<Vec<SessionSummary>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT session_id, MIN(ts_ms), MAX(ts_ms), COUNT(*),
+                    COALESCE(SUM(event = 'PreToolUse'), 0)
+             FROM events GROUP BY session_id ORDER BY MIN(ts_ms), MIN(id)",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(SessionSummary {
+                id: r.get(0)?,
+                first_ms: r.get(1)?,
+                last_ms: r.get(2)?,
+                events: r.get(3)?,
+                tool_calls: r.get(4)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Resolve a full session id or a unique prefix of one.
+    pub fn resolve_session(&self, key: &str) -> Result<String> {
+        let ids: Vec<String> = self.sessions()?.into_iter().map(|s| s.id).collect();
+        if ids.iter().any(|id| id == key) {
+            return Ok(key.to_owned());
+        }
+        let hits: Vec<&String> = ids.iter().filter(|id| id.starts_with(key)).collect();
+        match hits.as_slice() {
+            [one] => Ok((*one).clone()),
+            [] => Err(format!("no session matches \"{key}\"").into()),
+            many => Err(format!("\"{key}\" is ambiguous ({} sessions match)", many.len()).into()),
+        }
     }
 
     pub fn schema_version(&self) -> Result<usize> {
@@ -170,6 +212,38 @@ mod tests {
         assert_eq!(got[0], event("a", "SessionStart", 10));
         assert_eq!(got[1].name, "Stop");
         assert_eq!(store.count().unwrap(), 3);
+    }
+
+    #[test]
+    fn sessions_are_summarised_oldest_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("e.db")).unwrap();
+        store.insert(&event("late", "SessionStart", 50)).unwrap();
+        store.insert(&event("early", "SessionStart", 10)).unwrap();
+        store.insert(&event("early", "PreToolUse", 15)).unwrap();
+        store.insert(&event("early", "Stop", 30)).unwrap();
+        let got = store.sessions().unwrap();
+        assert_eq!(got[0].id, "early");
+        assert_eq!((got[0].first_ms, got[0].last_ms), (10, 30));
+        assert_eq!((got[0].events, got[0].tool_calls), (3, 1));
+        assert_eq!(got[1].id, "late");
+    }
+
+    #[test]
+    fn session_keys_resolve_by_unique_prefix() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("e.db")).unwrap();
+        for id in ["abc-1", "abc-2", "xyz-1"] {
+            store.insert(&event(id, "Stop", 1)).unwrap();
+        }
+        assert_eq!(store.resolve_session("xyz").unwrap(), "xyz-1");
+        assert_eq!(store.resolve_session("abc-2").unwrap(), "abc-2");
+        assert!(store
+            .resolve_session("abc")
+            .unwrap_err()
+            .to_string()
+            .contains("ambiguous"));
+        assert!(store.resolve_session("nope").is_err());
     }
 
     #[test]
