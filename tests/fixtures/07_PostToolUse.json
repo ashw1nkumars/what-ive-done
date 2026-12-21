@@ -1,0 +1,19 @@
+{
+  "session_id": "sess-fixture-1",
+  "transcript_path": "/work/demo/.transcript.jsonl",
+  "cwd": "/work/demo",
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Read",
+  "tool_input": {
+    "file_path": "/work/demo/src/main.rs"
+  },
+  "tool_response": {
+    "type": "text",
+    "file": {
+      "filePath": "/work/demo/src/main.rs",
+      "content": "fn main() {}"
+    }
+  },
+  "tool_use_id": "toolu_fx01",
+  "duration_ms": 8
+}

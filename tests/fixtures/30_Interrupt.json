@@ -1,0 +1,9 @@
+{
+  "session_id": "sess-fixture-1",
+  "transcript_path": "/work/demo/.transcript.jsonl",
+  "cwd": "/work/demo",
+  "hook_event_name": "Interrupt",
+  "source": "user",
+  "reason": "stop",
+  "via": "terminal"
+}

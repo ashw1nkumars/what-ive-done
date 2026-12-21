@@ -1,0 +1,8 @@
+{
+  "session_id": "sess-fixture-1",
+  "transcript_path": "/work/demo/.transcript.jsonl",
+  "cwd": "/work/demo",
+  "hook_event_name": "SubagentStart",
+  "agent_id": "agent-1",
+  "agent_type": "Explore"
+}

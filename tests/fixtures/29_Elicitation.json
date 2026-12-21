@@ -1,0 +1,13 @@
+{
+  "session_id": "sess-fixture-1",
+  "transcript_path": "/work/demo/.transcript.jsonl",
+  "cwd": "/work/demo",
+  "hook_event_name": "Elicitation",
+  "mcp_server_name": "docs",
+  "message": "Which version?",
+  "mode": "form",
+  "elicitation_id": "el-1",
+  "requested_schema": {
+    "type": "object"
+  }
+}

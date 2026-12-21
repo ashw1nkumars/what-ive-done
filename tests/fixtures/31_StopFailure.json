@@ -1,0 +1,8 @@
+{
+  "session_id": "sess-fixture-1",
+  "transcript_path": "/work/demo/.transcript.jsonl",
+  "cwd": "/work/demo",
+  "hook_event_name": "StopFailure",
+  "error": "rate_limit",
+  "last_assistant_message": "API Error: Rate limit reached"
+}
