@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OpenFlags};
 
 use crate::event::Event;
 use crate::Result;
@@ -55,6 +55,21 @@ impl Store {
         Ok(Store { conn })
     }
 
+    /// Open an existing database without any ability to write to it.
+    pub fn open_read_only(path: &Path) -> Result<Store> {
+        let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        conn.busy_timeout(Duration::from_millis(2000))?;
+        let found = user_version(&conn)?;
+        if found != MIGRATIONS.len() {
+            return Err(format!(
+                "database schema is v{found}, expected v{}; run any other wid command to migrate it",
+                MIGRATIONS.len()
+            )
+            .into());
+        }
+        Ok(Store { conn })
+    }
+
     pub fn insert(&self, e: &Event) -> Result<()> {
         self.conn
             .prepare_cached(
@@ -82,9 +97,14 @@ impl Store {
 
     /// Events of one session in recording order.
     pub fn session_events(&self, session_id: &str) -> Result<Vec<Event>> {
+        self.events(Some(session_id))
+    }
+
+    /// Events of one session, or of every session, in recording order.
+    pub fn events(&self, session_id: Option<&str>) -> Result<Vec<Event>> {
         let mut stmt = self.conn.prepare(
             "SELECT session_id, event, tool_name, tool_use_id, ts_ms, cwd, duration_ms, payload
-             FROM events WHERE session_id = ?1 ORDER BY ts_ms, id",
+             FROM events WHERE ?1 IS NULL OR session_id = ?1 ORDER BY ts_ms, id",
         )?;
         let rows = stmt.query_map([session_id], |r| {
             Ok(Event {
@@ -244,6 +264,31 @@ mod tests {
             .to_string()
             .contains("ambiguous"));
         assert!(store.resolve_session("nope").is_err());
+    }
+
+    #[test]
+    fn read_only_store_reads_but_cannot_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("e.db");
+        Store::open(&path)
+            .unwrap()
+            .insert(&event("a", "Stop", 1))
+            .unwrap();
+        let ro = Store::open_read_only(&path).unwrap();
+        assert_eq!(ro.count().unwrap(), 1);
+        assert!(ro.insert(&event("a", "Stop", 2)).is_err());
+        assert!(Store::open_read_only(&dir.path().join("missing.db")).is_err());
+    }
+
+    #[test]
+    fn events_without_a_filter_span_sessions() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("e.db")).unwrap();
+        store.insert(&event("a", "Stop", 2)).unwrap();
+        store.insert(&event("b", "Stop", 1)).unwrap();
+        let all = store.events(None).unwrap();
+        assert_eq!(all.iter().map(|e| e.ts_ms).collect::<Vec<_>>(), [1, 2]);
+        assert_eq!(store.events(Some("a")).unwrap().len(), 1);
     }
 
     #[test]
