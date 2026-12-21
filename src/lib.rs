@@ -1,10 +1,13 @@
 pub mod actions;
+pub mod doctor;
 pub mod event;
+pub mod export;
 pub mod init;
 pub mod project;
 pub mod record;
 pub mod redact;
 pub mod report;
+pub mod serve;
 pub mod store;
 pub mod timefmt;
 
