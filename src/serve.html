@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>wid</title>
+<style>
+  body { font: 13px/1.4 ui-monospace, Menlo, monospace; margin: 0; display: flex; height: 100vh; color: #1c1c1e; }
+  nav { width: 340px; overflow: auto; border-right: 1px solid #ddd; padding: 8px; box-sizing: border-box; }
+  main { flex: 1; overflow: auto; padding: 8px 16px; }
+  h1 { font-size: 15px; margin: 4px 0 8px; }
+  .session { padding: 6px; cursor: pointer; border-radius: 4px; }
+  .session:hover, .session.on { background: #eef2ff; }
+  .muted { color: #777; }
+  table { border-collapse: collapse; width: 100%; margin-bottom: 20px; }
+  td, th { text-align: left; padding: 2px 8px 2px 0; vertical-align: top; white-space: pre-wrap; word-break: break-all; }
+  tr.failed td.o, tr.interrupted td.o { color: #b3261e; }
+  tr.denied td.o { color: #9a6700; }
+  tr.ev { cursor: pointer; }
+  pre { background: #f6f6f6; padding: 8px; overflow: auto; max-height: 300px; }
+</style>
+</head>
+<body>
+<nav><h1>wid</h1><div id="sessions"></div></nav>
+<main><div id="view" class="muted">Pick a session.</div></main>
+<script>
+const $ = (id) => document.getElementById(id);
+const el = (tag, text, cls) => {
+  const n = document.createElement(tag);
+  if (text !== undefined) n.textContent = text;
+  if (cls) n.className = cls;
+  return n;
+};
+const clock = (ms) => new Date(ms).toISOString().slice(11, 23);
+const dur = (ms) => ms == null ? "-" : ms < 1000 ? ms + "ms" : (ms / 1000).toFixed(1) + "s";
+
+async function load() {
+  const list = await (await fetch("/api/sessions")).json();
+  const box = $("sessions");
+  box.replaceChildren();
+  for (const s of list) {
+    const row = el("div", "", "session");
+    row.append(el("div", s.id), el("div", new Date(s.first_ms).toISOString().slice(0, 19).replace("T", " ") +
+      "  " + s.events + " events, " + s.tool_calls + " tools", "muted"));
+    row.onclick = () => { for (const r of box.children) r.classList.remove("on"); row.classList.add("on"); show(s.id); };
+    box.append(row);
+  }
+}
+
+async function show(id) {
+  const data = await (await fetch("/api/session?id=" + encodeURIComponent(id))).json();
+  const view = $("view");
+  view.className = "";
+  view.replaceChildren(el("h1", "Actions"));
+  const at = el("table");
+  at.append(...["time", "tool", "took", "outcome", "input", "result"].map((h) => el("th", h)));
+  for (const a of data.actions) {
+    const tr = el("tr", undefined, a.outcome);
+    tr.append(el("td", clock(a.start_ms)), el("td", a.tool), el("td", dur(a.duration_ms)),
+      el("td", a.outcome, "o"), el("td", a.input), el("td", a.result));
+    at.append(tr);
+  }
+  view.append(at, el("h1", "Timeline (click a row for the payload)"));
+  const et = el("table");
+  for (const e of data.events) {
+    const tr = el("tr", undefined, "ev");
+    tr.append(el("td", clock(e.ts_ms)), el("td", e.event), el("td", e.tool_name || ""));
+    const detail = el("tr");
+    const cell = el("td", undefined);
+    cell.colSpan = 3;
+    detail.hidden = true;
+    detail.append(cell);
+    tr.onclick = () => {
+      if (!cell.firstChild) cell.append(el("pre", JSON.stringify(e.payload, null, 2)));
+      detail.hidden = !detail.hidden;
+    };
+    et.append(tr, detail);
+  }
+  view.append(et);
+}
+load();
+</script>
+</body>
+</html>
