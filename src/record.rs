@@ -5,6 +5,7 @@ use serde_json::Value;
 
 use crate::event::Event;
 use crate::project::{self, DB_NAME};
+use crate::redact::Redactor;
 use crate::store::Store;
 use crate::{now_ms, Result};
 
@@ -28,12 +29,18 @@ pub fn run(input: &mut impl Read) {
 }
 
 fn record(raw: &str) -> Result<()> {
-    let value: Value = serde_json::from_str(raw)?;
+    let mut value: Value = serde_json::from_str(raw)?;
     let cwd = value.get("cwd").and_then(Value::as_str);
     let Some(dir) = project::locate_for_hook(cwd) else {
         // Not an initialised project: nothing to record into.
         return Ok(());
     };
+    // A broken config must not switch redaction off: fall back to the built-ins.
+    let redactor = Redactor::from_config(&dir.join("config.toml")).unwrap_or_else(|e| {
+        log_error(&dir, &format!("config.toml ignored: {e}"));
+        Redactor::builtin()
+    });
+    redactor.apply(&mut value);
     let stored = Event::from_value(value, now_ms())
         .and_then(|event| Store::open(&dir.join(DB_NAME))?.insert(&event));
     if let Err(e) = stored {
