@@ -1,0 +1,76 @@
+use serde_json::Value;
+
+use crate::Result;
+
+/// One recorded hook invocation: extracted columns plus the full payload.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Event {
+    pub session_id: String,
+    pub name: String,
+    pub tool_name: Option<String>,
+    pub tool_use_id: Option<String>,
+    pub ts_ms: i64,
+    pub cwd: Option<String>,
+    /// The payload as JSON text, already redacted.
+    pub payload: String,
+}
+
+impl Event {
+    pub fn parse(raw: &str, ts_ms: i64) -> Result<Event> {
+        Event::from_value(serde_json::from_str(raw)?, ts_ms)
+    }
+
+    pub fn from_value(value: Value, ts_ms: i64) -> Result<Event> {
+        let name = text(&value, "hook_event_name").ok_or("payload has no hook_event_name")?;
+        Ok(Event {
+            // Some events can arrive without a session; keep them findable.
+            session_id: text(&value, "session_id").unwrap_or_else(|| "unknown".into()),
+            name,
+            tool_name: text(&value, "tool_name"),
+            tool_use_id: text(&value, "tool_use_id"),
+            ts_ms,
+            cwd: text(&value, "cwd"),
+            payload: value.to_string(),
+        })
+    }
+
+    pub fn payload_json(&self) -> Value {
+        serde_json::from_str(&self.payload).unwrap_or(Value::Null)
+    }
+}
+
+fn text(value: &Value, key: &str) -> Option<String> {
+    value.get(key)?.as_str().map(str::to_owned)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extracts_columns_from_a_tool_event() {
+        let raw = r#"{"session_id":"s1","hook_event_name":"PreToolUse","tool_name":"Bash",
+            "tool_use_id":"toolu_1","cwd":"/work/app","tool_input":{"command":"ls"}}"#;
+        let e = Event::parse(raw, 42).unwrap();
+        assert_eq!(e.session_id, "s1");
+        assert_eq!(e.name, "PreToolUse");
+        assert_eq!(e.tool_name.as_deref(), Some("Bash"));
+        assert_eq!(e.tool_use_id.as_deref(), Some("toolu_1"));
+        assert_eq!(e.cwd.as_deref(), Some("/work/app"));
+        assert_eq!(e.ts_ms, 42);
+        assert_eq!(e.payload_json()["tool_input"]["command"], "ls");
+    }
+
+    #[test]
+    fn missing_session_falls_back_to_unknown() {
+        let e = Event::parse(r#"{"hook_event_name":"Notification"}"#, 1).unwrap();
+        assert_eq!(e.session_id, "unknown");
+        assert!(e.tool_name.is_none());
+    }
+
+    #[test]
+    fn rejects_payloads_without_an_event_name() {
+        assert!(Event::parse(r#"{"session_id":"s"}"#, 1).is_err());
+        assert!(Event::parse("not json", 1).is_err());
+    }
+}
