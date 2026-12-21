@@ -90,14 +90,22 @@ pub fn hook_command(exe: &Path) -> String {
     format!("'{path}' record")
 }
 
+/// The binary path inside a command written by [`hook_command`].
+pub fn command_path(command: &str) -> Option<PathBuf> {
+    let head = command.trim().strip_suffix(" record")?;
+    let quoted = head.len() >= 2 && head.starts_with('\'') && head.ends_with('\'');
+    Some(if quoted {
+        head[1..head.len() - 1].replace(r"'\''", "'").into()
+    } else {
+        head.into()
+    })
+}
+
 /// True for a command that this tool wrote, whatever binary path it holds.
 pub fn is_ours(command: &str) -> bool {
-    let Some(head) = command.trim().strip_suffix(" record") else {
-        return false;
-    };
-    Path::new(head.trim_matches('\''))
-        .file_name()
-        .is_some_and(|n| n == "wid")
+    command_path(command)
+        .and_then(|p| p.file_name().map(|n| n == "wid"))
+        .unwrap_or(false)
 }
 
 /// Add the recorder to every event, updating an existing entry in place.
@@ -227,6 +235,14 @@ mod tests {
         assert!(is_ours("wid record"));
         assert!(!is_ours("./guard.sh"));
         assert!(!is_ours("other-tool record"));
+    }
+
+    #[test]
+    fn command_path_reverses_quoting() {
+        let exe = Path::new("/it's a/wid");
+        assert_eq!(command_path(&hook_command(exe)).unwrap(), exe);
+        assert_eq!(command_path("wid record").unwrap(), Path::new("wid"));
+        assert!(command_path("./guard.sh").is_none());
     }
 
     #[test]
