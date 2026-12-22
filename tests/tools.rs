@@ -15,7 +15,7 @@ fn export_writes_every_event_as_jsonl() {
         .lines()
         .map(|l| serde_json::from_str(l).unwrap())
         .collect();
-    assert_eq!(rows.len(), 33);
+    assert_eq!(rows.len(), 35);
     assert_eq!(rows[0]["event"], "Setup");
     assert_eq!(rows[5]["tool_name"], "Read");
     assert_eq!(
@@ -28,7 +28,7 @@ fn export_writes_every_event_as_jsonl() {
 fn export_can_be_limited_to_a_session() {
     let dir = recorded_project();
     let one = stdout(dir.path(), &["export", "--session", "sess-fix"]);
-    assert_eq!(one.lines().count(), 33);
+    assert_eq!(one.lines().count(), 35);
     let out = wid(dir.path(), &["export", "--session", "nope"]);
     assert!(!out.status.success());
 }
@@ -115,12 +115,12 @@ fn serve_exposes_a_read_only_timeline_on_loopback() {
     let (_, body) = server.get("/api/sessions");
     let sessions: Value = serde_json::from_str(&body).unwrap();
     assert_eq!(sessions[0]["id"], "sess-fixture-1");
-    assert_eq!(sessions[0]["events"], 33);
+    assert_eq!(sessions[0]["events"], 35);
 
     let (_, body) = server.get("/api/session?id=sess-fixture-1");
     let session: Value = serde_json::from_str(&body).unwrap();
-    assert_eq!(session["events"].as_array().unwrap().len(), 33);
-    assert_eq!(session["actions"].as_array().unwrap().len(), 4);
+    assert_eq!(session["events"].as_array().unwrap().len(), 35);
+    assert_eq!(session["actions"].as_array().unwrap().len(), 5);
 
     assert!(server.get("/nope").0.contains("404"));
     let (status, _) = server.request(

@@ -2,7 +2,8 @@
   "session_id": "sess-fixture-1",
   "transcript_path": "/work/demo/.transcript.jsonl",
   "cwd": "/work/demo",
-  "hook_event_name": "PreCompact",
+  "prompt_id": "prompt-1",
+  "hook_event_name": "PostCompact",
   "trigger": "auto",
-  "custom_instructions": null
+  "compact_summary": "Added a flag; tests pending."
 }

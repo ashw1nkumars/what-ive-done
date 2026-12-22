@@ -2,6 +2,7 @@
   "session_id": "sess-fixture-1",
   "transcript_path": "/work/demo/.transcript.jsonl",
   "cwd": "/work/demo",
+  "prompt_id": "prompt-1",
   "hook_event_name": "PreToolUse",
   "permission_mode": "default",
   "tool_name": "Read",

@@ -2,11 +2,18 @@
   "session_id": "sess-fixture-1",
   "transcript_path": "/work/demo/.transcript.jsonl",
   "cwd": "/work/demo",
+  "prompt_id": "prompt-1",
   "hook_event_name": "PostToolBatch",
   "tool_calls": [
     {
       "tool_name": "Edit",
-      "tool_use_id": "toolu_fx03"
+      "tool_input": {
+        "file_path": "/work/demo/src/main.rs",
+        "old_string": "fn main() {}",
+        "new_string": "fn main() { println!(\"hi\"); }"
+      },
+      "tool_use_id": "toolu_fx03",
+      "tool_response": "The file /work/demo/src/main.rs has been updated."
     }
   ]
 }

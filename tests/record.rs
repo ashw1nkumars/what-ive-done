@@ -76,6 +76,19 @@ fn tool_columns_and_duration_are_extracted() {
 }
 
 #[test]
+fn subagent_and_prompt_ids_are_extracted() {
+    let p = project();
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/17_PreToolUse.json");
+    record(p.path(), &std::fs::read(path).unwrap());
+    let event = db(p.path())
+        .session_events("sess-fixture-1")
+        .unwrap()
+        .remove(0);
+    assert_eq!(event.agent_id.as_deref(), Some("agent-1"));
+    assert_eq!(event.prompt_id.as_deref(), Some("prompt-1"));
+}
+
+#[test]
 fn malformed_input_exits_zero_and_is_logged() {
     let p = project();
     for bad in [&b"not json"[..], b"", b"{\"session_id\":\"s\"}"] {

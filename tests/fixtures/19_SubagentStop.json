@@ -2,12 +2,13 @@
   "session_id": "sess-fixture-1",
   "transcript_path": "/work/demo/.transcript.jsonl",
   "cwd": "/work/demo",
+  "prompt_id": "prompt-1",
   "hook_event_name": "SubagentStop",
   "stop_hook_active": false,
-  "agent_id": "agent-1",
-  "agent_type": "Explore",
   "agent_transcript_path": "/work/demo/.agent.jsonl",
   "last_assistant_message": "Found two call sites.",
   "background_tasks": [],
-  "session_crons": []
+  "session_crons": [],
+  "agent_id": "agent-1",
+  "agent_type": "Explore"
 }

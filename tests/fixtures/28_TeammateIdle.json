@@ -2,6 +2,7 @@
   "session_id": "sess-fixture-1",
   "transcript_path": "/work/demo/.transcript.jsonl",
   "cwd": "/work/demo",
-  "hook_event_name": "WorktreeRemove",
-  "worktree_path": "/work/demo/.worktrees/bold-oak-a3f2"
+  "prompt_id": "prompt-1",
+  "hook_event_name": "TeammateIdle",
+  "teammate_name": "helper"
 }
