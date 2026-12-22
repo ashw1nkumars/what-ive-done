@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Action, EventRow } from "./api";
-import { applyFilters, buildSteps, emptyFilters } from "./steps";
+import { applyFilters, buildSteps, emptyFilters, stickToEnd } from "./steps";
 
 const ev = (index: number, event: string, extra: Partial<EventRow> = {}): EventRow => ({
   index,
@@ -68,5 +68,13 @@ describe("applyFilters", () => {
   it("combines filters with AND", () => {
     const f = { ...emptyFilters(), tools: new Set(["Bash"]), text: "main" };
     expect(applyFilters(steps, f)).toHaveLength(0);
+  });
+});
+
+describe("stickToEnd", () => {
+  it("follows new steps only when the cursor was at the end", () => {
+    expect(stickToEnd(9, 10, 14)).toBe(13);
+    expect(stickToEnd(3, 10, 14)).toBe(3);
+    expect(stickToEnd(0, 0, 5)).toBe(0);
   });
 });
