@@ -114,13 +114,24 @@ fn serve_exposes_a_read_only_timeline_on_loopback() {
 
     let (_, body) = server.get("/api/sessions");
     let sessions: Value = serde_json::from_str(&body).unwrap();
-    assert_eq!(sessions[0]["id"], "sess-fixture-1");
-    assert_eq!(sessions[0]["events"], 35);
+    assert_eq!(sessions["sessions"][0]["id"], "sess-fixture-1");
+    assert_eq!(sessions["sessions"][0]["events"], 35);
 
-    let (_, body) = server.get("/api/session?id=sess-fixture-1");
-    let session: Value = serde_json::from_str(&body).unwrap();
-    assert_eq!(session["events"].as_array().unwrap().len(), 35);
-    assert_eq!(session["actions"].as_array().unwrap().len(), 5);
+    let (_, body) = server.get("/api/sessions/sess-fixture-1/events?limit=10&payload=1");
+    let page: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(page["total"], 35);
+    assert_eq!(page["events"].as_array().unwrap().len(), 10);
+    assert!(page["events"][0]["payload"].is_object());
+
+    let (_, body) = server.get("/api/sessions/sess-fixture-1/actions");
+    let acts: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(acts["actions"].as_array().unwrap().len(), 5);
+
+    let (status, body) = server.get("/api/sessions/nope/stats");
+    assert!(status.contains("404"), "{status}");
+    assert!(body.contains("error"));
+    let (status, _) = server.get("/api/sessions/sess-fixture-1/events?limit=0");
+    assert!(status.contains("400"), "{status}");
 
     assert!(server.get("/nope").0.contains("404"));
     let (status, _) = server.request(

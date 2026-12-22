@@ -1,3 +1,6 @@
+// Each test binary uses a different subset of these helpers.
+#![allow(dead_code)]
+
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
@@ -47,4 +50,28 @@ pub fn recorded_project() -> tempfile::TempDir {
         child.wait().unwrap();
     }
     dir
+}
+
+/// A project holding the synthetic session, built once per test binary.
+pub fn synthetic_project() -> &'static Path {
+    use std::sync::OnceLock;
+    static DIR: OnceLock<tempfile::TempDir> = OnceLock::new();
+    DIR.get_or_init(|| {
+        let dir = tempfile::tempdir().unwrap();
+        stdout(dir.path(), &["init"]);
+        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/synth_session.py");
+        let out = Command::new("python3")
+            .arg(script)
+            .args(["--wid", env!("CARGO_BIN_EXE_wid"), "--project"])
+            .arg(dir.path())
+            .output()
+            .expect("python3 is required for the synthetic session");
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        dir
+    })
+    .path()
 }
