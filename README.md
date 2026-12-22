@@ -7,7 +7,8 @@ The binary is `wid`. It observes and records, and never interferes: `wid record`
 ## Quick start
 
 ```sh
-cargo install --path .        # or: cargo build --release
+(cd web && npm ci && npm run build)   # the replay UI is embedded at compile time
+cargo install --path .                # installs the `wid` binary
 cd your-project
 wid init --local             # database, .gitignore entry, hooks in .claude/settings.local.json
 ```
@@ -19,7 +20,7 @@ wid sessions                 # one row per session
 wid timeline <session>       # every event, in order
 wid actions <session>        # each tool call: duration, outcome, input, result
 wid stats                    # per-tool counts, failure rate, median and p95
-wid serve                    # read-only timeline at http://127.0.0.1:7878
+wid serve                    # replay UI at http://127.0.0.1:7878 (read-only)
 wid doctor                   # check the database, hooks and binary path agree
 ```
 
@@ -38,10 +39,55 @@ Session arguments accept a unique prefix of the id.
 | `actions <session>` | Pair each tool's start and finish events into one action. |
 | `stats [<session>]` | Per tool: calls, failures, failure rate, median and p95 duration. |
 | `export [--session S] --format jsonl` | One JSON object per event, payload embedded. |
-| `serve [--port N]` | Read-only web timeline, bound to 127.0.0.1. Port 0 picks a free one. |
+| `serve [--port N]` | Replay UI and JSON API, read-only, bound to 127.0.0.1. Port 0 picks a free one. |
 | `doctor` | Report `ok`, `warn` or `FAIL` for the database, config, error log, hooks and binary path. Exits 1 on any failure. |
 
 `record` finds its data directory from `CLAUDE_PROJECT_DIR`, then the payload's `cwd`, then the working directory, walking up to the nearest `.wid`. In a project without one it does nothing.
+
+## Replay UI
+
+`wid serve` opens a local web app for exploring a session. It is a single binary: the React app in `web/` is built to one HTML file and embedded at compile time.
+
+![Replaying a session: scrubber, step list and an edit shown as a diff](docs/img/replay-diff.png)
+
+- **Replay**: a scrubber with one bar per step (failures in red), play, pause and step controls, and speeds from 1x to 30x. Replay follows the real gaps between steps, compressed by the speed and capped so an idle minute never stalls it. Space plays or pauses, the arrow keys step.
+- **Steps**: a tool call's start and finish are one row with its duration and outcome. Prompts, stops, notifications and subagent boundaries are their own rows.
+- **Detail**: the command, the raw error or denial reason, the result, and for file edits a line diff built from the tool's old and new strings (full content for writes).
+- **Filters**: by tool, by event, and free text.
+
+![Filtering to failures](docs/img/replay-failures.png)
+
+- **Insights**: time and failure rate per tool, the ten slowest actions (click one to jump to it in the replay) and a per-tool table with median and p95.
+
+![Insights for a session](docs/img/insights.png)
+
+- **Live**: the Live toggle polls every two seconds and follows a session that is still being recorded, staying on the newest step unless you move away.
+
+The screenshots above come from a synthetic session, never real data (see below). `scripts/screenshots.mjs` regenerates them.
+
+### JSON API
+
+All routes are `GET` and read-only; errors are `{"error": "..."}` with status 400 or 404. Session ids may be a unique prefix.
+
+| Route | Returns |
+| --- | --- |
+| `/api/sessions` | Sessions with counts, failed count, first prompt and cwd. |
+| `/api/sessions/{id}/events?offset=&limit=&payload=1` | Events, paged (default 200, max 1000). Slim rows with a one-line label; `payload=1` adds the redacted payload. |
+| `/api/sessions/{id}/actions` | Tool calls with outcome and duration. |
+| `/api/sessions/{id}/actions/{tool_use_id}` | One call with the raw tool input, response, error and denial reason. |
+| `/api/sessions/{id}/stats` | Per-tool calls, failures, total, median and p95, plus the ten slowest actions. |
+
+## Synthetic session
+
+`scripts/synth_session.py` invents a realistic session (a fictional project, 233 events, failing tests, edits and writes, a denied command, an interrupt, a subagent and a fake secret that gets redacted) and records it through `wid record`. It is deterministic and reads no real data. The tests and the screenshots use it.
+
+```sh
+wid init
+python3 scripts/synth_session.py --wid "$(command -v wid)" --project .
+wid serve
+```
+
+To lay the events out over a realistic span, `wid record` honours `WID_RECORD_TS_MS`, an override of the receive time. Hooks never set it.
 
 ## Hook contract
 
@@ -114,10 +160,17 @@ regex = "ACME-[0-9]{4}"   # Rust regex syntax
 ```sh
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
-cargo test
+cargo test                       # needs python3 for the synthetic session
+
+cd web
+npm ci
+npm run lint && npm test && npm run build
+npm run dev                      # Vite dev server, proxies /api to wid serve on port 7878
 ```
 
-Integration tests run the real binary in temporary directories against fixtures in `tests/fixtures`, one per documented hook event. Fake secrets in tests are assembled at runtime so no token-shaped string is committed.
+Without `web/dist/index.html`, `cargo build` embeds a stub page, so the Rust crate builds and tests without Node. CI builds the web app first, then runs the Rust checks.
+
+Integration tests run the real binary in temporary directories against fixtures in `tests/fixtures`, one per documented hook event, and against the synthetic session. Fake secrets in tests are assembled at runtime so no token-shaped string is committed.
 
 ## License
 
