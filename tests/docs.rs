@@ -15,3 +15,18 @@ fn readme_config_example_parses() {
         "see [REDACTED:ticket]"
     );
 }
+
+/// Every image the README embeds must exist in the repository.
+#[test]
+fn readme_images_exist() {
+    let readme = include_str!("../README.md");
+    let images: Vec<&str> = readme
+        .match_indices("](docs/img/")
+        .map(|(i, _)| readme[i + 2..].split(')').next().unwrap())
+        .collect();
+    assert!(images.len() >= 3);
+    for path in images {
+        let full = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(path);
+        assert!(full.is_file(), "missing {path}");
+    }
+}
