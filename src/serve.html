@@ -34,7 +34,7 @@ const clock = (ms) => new Date(ms).toISOString().slice(11, 23);
 const dur = (ms) => ms == null ? "-" : ms < 1000 ? ms + "ms" : (ms / 1000).toFixed(1) + "s";
 
 async function load() {
-  const list = await (await fetch("/api/sessions")).json();
+  const list = (await (await fetch("/api/sessions")).json()).sessions;
   const box = $("sessions");
   box.replaceChildren();
   for (const s of list) {
@@ -47,7 +47,11 @@ async function load() {
 }
 
 async function show(id) {
-  const data = await (await fetch("/api/session?id=" + encodeURIComponent(id))).json();
+  const base = "/api/sessions/" + encodeURIComponent(id);
+  const data = {
+    actions: (await (await fetch(base + "/actions")).json()).actions,
+    events: (await (await fetch(base + "/events?limit=1000&payload=1")).json()).events,
+  };
   const view = $("view");
   view.className = "";
   view.replaceChildren(el("h1", "Actions"));
