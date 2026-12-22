@@ -1,11 +1,9 @@
-use std::collections::BTreeMap;
-
 use serde_json::Value;
 
-use crate::actions::{percentile, squash, Action, Outcome};
+use crate::actions::{squash, Action};
 use crate::event::Event;
 use crate::store::SessionSummary;
-use crate::timefmt;
+use crate::{stats, timefmt};
 
 /// Left-aligned columns separated by two spaces; the last column is not padded.
 pub fn table(header: &[&str], rows: &[Vec<String>]) -> String {
@@ -67,7 +65,7 @@ pub fn timeline(events: &[Event]) -> String {
 }
 
 /// The most telling field of an event, for one-line views.
-fn detail(e: &Event) -> String {
+pub fn detail(e: &Event) -> String {
     let p = e.payload_json();
     let text = |k: &str| p.get(k).and_then(Value::as_str).unwrap_or("");
     match e.name.as_str() {
@@ -111,27 +109,17 @@ pub fn actions(list: &[Action]) -> String {
 
 /// Per-tool counts. Failure rate is failed or interrupted calls over all calls.
 pub fn stats(list: &[Action]) -> String {
-    let mut by_tool: BTreeMap<&str, Vec<&Action>> = BTreeMap::new();
-    for a in list {
-        by_tool.entry(&a.tool).or_default().push(a);
-    }
-    let rows: Vec<Vec<String>> = by_tool
+    let show = |v: Option<i64>| v.map(timefmt::duration).unwrap_or_else(|| "-".into());
+    let rows: Vec<Vec<String>> = stats::by_tool(list)
         .iter()
-        .map(|(tool, acts)| {
-            let failed = acts
-                .iter()
-                .filter(|a| matches!(a.outcome, Outcome::Failed | Outcome::Interrupted))
-                .count();
-            let mut durations: Vec<i64> = acts.iter().filter_map(|a| a.duration_ms).collect();
-            durations.sort_unstable();
-            let show = |v: Option<i64>| v.map(timefmt::duration).unwrap_or_else(|| "-".into());
+        .map(|s| {
             vec![
-                (*tool).to_owned(),
-                acts.len().to_string(),
-                failed.to_string(),
-                format!("{:.1}%", 100.0 * failed as f64 / acts.len() as f64),
-                show(median(&durations)),
-                show(percentile(&durations, 95.0)),
+                s.tool.clone(),
+                s.calls.to_string(),
+                s.failed.to_string(),
+                format!("{:.1}%", 100.0 * s.fail_rate()),
+                show(s.median_ms),
+                show(s.p95_ms),
             ]
         })
         .collect();
@@ -141,18 +129,10 @@ pub fn stats(list: &[Action]) -> String {
     )
 }
 
-fn median(sorted: &[i64]) -> Option<i64> {
-    let n = sorted.len();
-    match n {
-        0 => None,
-        _ if n % 2 == 1 => Some(sorted[n / 2]),
-        _ => Some((sorted[n / 2 - 1] + sorted[n / 2]) / 2),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::actions::Outcome;
 
     fn act(tool: &str, outcome: Outcome, ms: Option<i64>) -> Action {
         Action {
@@ -174,26 +154,13 @@ mod tests {
     }
 
     #[test]
-    fn stats_counts_failures_and_percentiles() {
+    fn stats_table_formats_rates_and_durations() {
         let list = [
             act("Bash", Outcome::Ok, Some(100)),
             act("Bash", Outcome::Failed, Some(300)),
-            act("Bash", Outcome::Ok, Some(200)),
-            act("Bash", Outcome::Denied, None),
-            act("Read", Outcome::Ok, Some(10)),
         ];
         let out = stats(&list);
-        let bash = out.lines().find(|l| l.starts_with("Bash")).unwrap();
-        let cols: Vec<&str> = bash.split_whitespace().collect();
-        assert_eq!(cols, ["Bash", "4", "1", "25.0%", "200ms", "300ms"]);
-        assert!(out
-            .lines()
-            .any(|l| l.starts_with("Read") && l.contains("0.0%")));
-    }
-
-    #[test]
-    fn median_of_an_even_count_averages_the_middle() {
-        assert_eq!(median(&[10, 20, 30, 40]), Some(25));
-        assert_eq!(median(&[]), None);
+        let cols: Vec<&str> = out.lines().nth(1).unwrap().split_whitespace().collect();
+        assert_eq!(cols, ["Bash", "2", "1", "50.0%", "200ms", "300ms"]);
     }
 }

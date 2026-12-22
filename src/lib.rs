@@ -1,4 +1,5 @@
 pub mod actions;
+pub mod api;
 pub mod doctor;
 pub mod event;
 pub mod export;
@@ -8,6 +9,7 @@ pub mod record;
 pub mod redact;
 pub mod report;
 pub mod serve;
+pub mod stats;
 pub mod store;
 pub mod timefmt;
 
