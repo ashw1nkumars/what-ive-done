@@ -157,6 +157,8 @@ mod tests {
     fn act(tool: &str, outcome: Outcome, ms: Option<i64>) -> Action {
         Action {
             tool: tool.into(),
+            tool_use_id: None,
+            agent_id: None,
             start_ms: 0,
             duration_ms: ms,
             outcome,
