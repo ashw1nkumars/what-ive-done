@@ -25,6 +25,10 @@ const MIGRATIONS: &[&str] = &[
     "
     ALTER TABLE events ADD COLUMN duration_ms INTEGER;
 ",
+    "
+    ALTER TABLE events ADD COLUMN agent_id TEXT;
+    ALTER TABLE events ADD COLUMN prompt_id TEXT;
+",
 ];
 
 #[derive(Debug, Clone, PartialEq)]
@@ -73,8 +77,8 @@ impl Store {
     pub fn insert(&self, e: &Event) -> Result<()> {
         self.conn
             .prepare_cached(
-                "INSERT INTO events (session_id, event, tool_name, tool_use_id, ts_ms, cwd, duration_ms, payload)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                "INSERT INTO events (session_id, event, tool_name, tool_use_id, ts_ms, cwd, duration_ms, agent_id, prompt_id, payload)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             )?
             .execute(params![
                 e.session_id,
@@ -84,6 +88,8 @@ impl Store {
                 e.ts_ms,
                 e.cwd,
                 e.duration_ms,
+                e.agent_id,
+                e.prompt_id,
                 e.payload
             ])?;
         Ok(())
@@ -103,7 +109,7 @@ impl Store {
     /// Events of one session, or of every session, in recording order.
     pub fn events(&self, session_id: Option<&str>) -> Result<Vec<Event>> {
         let mut stmt = self.conn.prepare(
-            "SELECT session_id, event, tool_name, tool_use_id, ts_ms, cwd, duration_ms, payload
+            "SELECT session_id, event, tool_name, tool_use_id, ts_ms, cwd, duration_ms, agent_id, prompt_id, payload
              FROM events WHERE ?1 IS NULL OR session_id = ?1 ORDER BY ts_ms, id",
         )?;
         let rows = stmt.query_map([session_id], |r| {
@@ -115,7 +121,9 @@ impl Store {
                 ts_ms: r.get(4)?,
                 cwd: r.get(5)?,
                 duration_ms: r.get(6)?,
-                payload: r.get(7)?,
+                agent_id: r.get(7)?,
+                prompt_id: r.get(8)?,
+                payload: r.get(9)?,
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
@@ -196,6 +204,8 @@ mod tests {
             ts_ms: ts,
             cwd: Some("/work".into()),
             duration_ms: None,
+            agent_id: None,
+            prompt_id: None,
             payload: format!(r#"{{"hook_event_name":"{name}"}}"#),
         }
     }
@@ -318,6 +328,15 @@ mod tests {
         migrate(&conn, 1).unwrap();
         migrate(&conn, MIGRATIONS.len()).unwrap();
         conn.prepare("SELECT duration_ms FROM events").unwrap();
+    }
+
+    #[test]
+    fn a_v2_database_gains_agent_and_prompt_columns() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate(&conn, 2).unwrap();
+        migrate(&conn, MIGRATIONS.len()).unwrap();
+        conn.prepare("SELECT agent_id, prompt_id FROM events")
+            .unwrap();
     }
 
     #[test]

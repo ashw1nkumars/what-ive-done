@@ -1,0 +1,16 @@
+{
+  "session_id": "sess-fixture-1",
+  "transcript_path": "/work/demo/.transcript.jsonl",
+  "cwd": "/work/demo",
+  "prompt_id": "prompt-1",
+  "hook_event_name": "PreToolUse",
+  "permission_mode": "default",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "grep -rn main src",
+    "description": "Find main"
+  },
+  "tool_use_id": "toolu_fx05",
+  "agent_id": "agent-1",
+  "agent_type": "Explore"
+}

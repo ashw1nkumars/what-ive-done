@@ -9,7 +9,7 @@ fn sessions_lists_the_recorded_session() {
     let row = out.lines().nth(1).unwrap();
     let cols: Vec<&str> = row.split_whitespace().collect();
     assert_eq!(cols[0], "sess-fixture-1");
-    assert_eq!(cols[cols.len() - 2..], ["33", "4"]);
+    assert_eq!(cols[cols.len() - 2..], ["35", "5"]);
 }
 
 #[test]
@@ -17,10 +17,10 @@ fn timeline_prints_one_line_per_event_in_order() {
     let dir = recorded_project();
     let out = stdout(dir.path(), &["timeline", "sess-fix"]);
     let lines: Vec<&str> = out.lines().collect();
-    assert_eq!(lines.len(), 33);
+    assert_eq!(lines.len(), 35);
     assert!(lines[0].contains("Setup"));
     assert!(lines[3].contains("UserPromptSubmit") && lines[3].contains("--verbose"));
-    assert!(lines[32].contains("SessionEnd") && lines[32].contains("prompt_input_exit"));
+    assert!(lines[34].contains("SessionEnd") && lines[34].contains("prompt_input_exit"));
 }
 
 #[test]
@@ -39,8 +39,13 @@ fn actions_pair_tools_and_report_outcomes() {
     assert!(row("rm -rf build").contains("denied"));
     assert_eq!(
         out.lines().count(),
-        5,
-        "header plus four tool calls:\n{out}"
+        6,
+        "header plus five tool calls:\n{out}"
+    );
+    let grep = row("grep -rn");
+    assert!(
+        grep.contains("31ms") && grep.contains("src/main.rs:1"),
+        "{grep}"
     );
 }
 
@@ -55,7 +60,7 @@ fn stats_summarise_per_tool_and_per_session() {
             .unwrap()
             .split_whitespace()
             .collect();
-        assert_eq!(bash[..4], ["Bash", "2", "1", "50.0%"], "{out}");
+        assert_eq!(bash[..4], ["Bash", "3", "1", "33.3%"], "{out}");
     }
 }
 

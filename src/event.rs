@@ -13,6 +13,10 @@ pub struct Event {
     pub cwd: Option<String>,
     /// Tool execution time reported by the agent on post-tool events.
     pub duration_ms: Option<i64>,
+    /// Set on events that happen inside a subagent.
+    pub agent_id: Option<String>,
+    /// Groups the events of one user turn.
+    pub prompt_id: Option<String>,
     /// The payload as JSON text, already redacted.
     pub payload: String,
 }
@@ -36,6 +40,8 @@ impl Event {
                 .get("duration_ms")
                 .and_then(Value::as_f64)
                 .map(|d| d.round() as i64),
+            agent_id: text(&value, "agent_id"),
+            prompt_id: text(&value, "prompt_id"),
             payload: value.to_string(),
         })
     }
@@ -50,6 +56,8 @@ impl Event {
             "ts_ms": self.ts_ms,
             "cwd": self.cwd,
             "duration_ms": self.duration_ms,
+            "agent_id": self.agent_id,
+            "prompt_id": self.prompt_id,
             "payload": self.payload_json(),
         })
     }
@@ -79,6 +87,7 @@ mod tests {
         assert_eq!(e.cwd.as_deref(), Some("/work/app"));
         assert_eq!(e.ts_ms, 42);
         assert_eq!(e.duration_ms, None);
+        assert!(e.agent_id.is_none() && e.prompt_id.is_none());
         assert_eq!(e.payload_json()["tool_input"]["command"], "ls");
     }
 
@@ -96,6 +105,15 @@ mod tests {
     fn reads_the_reported_duration() {
         let raw = r#"{"session_id":"s","hook_event_name":"PostToolUse","duration_ms":12}"#;
         assert_eq!(Event::parse(raw, 1).unwrap().duration_ms, Some(12));
+    }
+
+    #[test]
+    fn reads_agent_and_prompt_ids() {
+        let raw =
+            r#"{"session_id":"s","hook_event_name":"PreToolUse","agent_id":"a1","prompt_id":"p1"}"#;
+        let e = Event::parse(raw, 1).unwrap();
+        assert_eq!(e.agent_id.as_deref(), Some("a1"));
+        assert_eq!(e.prompt_id.as_deref(), Some("p1"));
     }
 
     #[test]

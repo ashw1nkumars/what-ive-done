@@ -2,7 +2,7 @@
   "session_id": "sess-fixture-1",
   "transcript_path": "/work/demo/.transcript.jsonl",
   "cwd": "/work/demo",
-  "hook_event_name": "PostCompact",
-  "trigger": "auto",
-  "compact_summary": "Added a flag; tests pending."
+  "prompt_id": "prompt-1",
+  "hook_event_name": "WorktreeCreate",
+  "name": "bold-oak-a3f2"
 }

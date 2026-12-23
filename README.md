@@ -45,7 +45,7 @@ Session arguments accept a unique prefix of the id.
 
 ## Hook contract
 
-Checked against the official Claude Code hooks documentation (code.claude.com/docs/en/hooks) while building this. A hook receives one JSON object on stdin containing `hook_event_name`, `session_id`, `cwd` and `transcript_path`, plus event-specific fields; tool events add `tool_name`, `tool_input` and `tool_use_id`, and post-tool events add `tool_response` or `error` and an optional `duration_ms`. A failed tool is reported as a separate `PostToolUseFailure` event. Exit 0 with empty stdout changes nothing for any event, while exit 2 can block some events, which is why `record` never exits non-zero. Hooks are configured as event, then matcher group, then a `hooks` list of `{"type": "command", "command": ...}`.
+Checked against the official Claude Code hooks documentation (code.claude.com/docs/en/hooks) while building this. A hook receives one JSON object on stdin containing `hook_event_name`, `session_id`, `cwd` and `transcript_path`, plus event-specific fields; tool events add `tool_name`, `tool_input` and `tool_use_id`, and post-tool events add `tool_response` or `error` and an optional `duration_ms`. `PostToolUse` passes the tool's structured output (for `Bash`: `stdout`, `stderr`, `interrupted`, `isImage`), while `PostToolBatch` passes the serialized result the model saw. Events inside a subagent carry `agent_id` and `agent_type`. A failed tool is reported as a separate `PostToolUseFailure` event. Exit 0 with empty stdout changes nothing for any event, while exit 2 can block some events, which is why `record` never exits non-zero. Hooks are configured as event, then matcher group, then a `hooks` list of `{"type": "command", "command": ...}`.
 
 `record` accepts any payload that has a `hook_event_name`, so events added to Claude Code later are stored without changes. `init` installs these by default: `SessionStart`, `SessionEnd`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PermissionRequest`, `PermissionDenied`, `Notification`, `Stop`, `StopFailure`, `SubagentStart`, `SubagentStop`, `PreCompact`, `PostCompact`. Add other events to the settings file by hand using the same command.
 
@@ -64,6 +64,8 @@ Table `events` (append-only):
 | `ts_ms` | Milliseconds since the Unix epoch when `record` received the event. |
 | `cwd` | From the payload. |
 | `duration_ms` | Tool time reported by the agent on post-tool events. |
+| `agent_id` | Set on events that happen inside a subagent. |
+| `prompt_id` | Groups the events of one user turn. |
 | `payload` | The full redacted payload as JSON text. |
 
 An action is a `PreToolUse` joined with the `PostToolUse`, `PostToolUseFailure` or `PermissionDenied` that shares its `tool_use_id`. Its outcome is `ok`, `failed`, `interrupted`, `denied`, or `pending` when no finish event was recorded. Duration is the agent-reported `duration_ms` when present, otherwise the difference between the two receive times. In `stats`, failure rate is failed plus interrupted calls over all calls of that tool.

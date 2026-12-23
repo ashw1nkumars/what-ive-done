@@ -18,6 +18,8 @@ impl Action {
     pub fn to_json(&self) -> Value {
         serde_json::json!({
             "tool": self.tool,
+            "tool_use_id": self.tool_use_id,
+            "agent_id": self.agent_id,
             "start_ms": self.start_ms,
             "duration_ms": self.duration_ms,
             "outcome": self.outcome.label(),
@@ -43,6 +45,8 @@ impl Outcome {
 #[derive(Debug, Clone)]
 pub struct Action {
     pub tool: String,
+    pub tool_use_id: Option<String>,
+    pub agent_id: Option<String>,
     pub start_ms: i64,
     pub duration_ms: Option<i64>,
     pub outcome: Outcome,
@@ -63,6 +67,8 @@ pub fn pair(events: &[Event]) -> Vec<Action> {
             }
             actions.push(Action {
                 tool: tool_of(e),
+                tool_use_id: e.tool_use_id.clone(),
+                agent_id: e.agent_id.clone(),
                 start_ms: e.ts_ms,
                 duration_ms: None,
                 outcome: Outcome::Pending,
@@ -81,6 +87,8 @@ pub fn pair(events: &[Event]) -> Vec<Action> {
         let idx = started.unwrap_or_else(|| {
             actions.push(Action {
                 tool: tool_of(e),
+                tool_use_id: e.tool_use_id.clone(),
+                agent_id: e.agent_id.clone(),
                 start_ms: e.ts_ms,
                 duration_ms: None,
                 outcome: Outcome::Pending,
@@ -91,6 +99,10 @@ pub fn pair(events: &[Event]) -> Vec<Action> {
         });
         let a = &mut actions[idx];
         (a.outcome, a.result) = match e.name.as_str() {
+            "PostToolUse" if payload["tool_response"]["interrupted"] == true => (
+                Outcome::Interrupted,
+                summarize_response(&payload["tool_response"]),
+            ),
             "PostToolUse" => (Outcome::Ok, summarize_response(&payload["tool_response"])),
             "PermissionDenied" => (Outcome::Denied, summarize(&payload["reason"])),
             _ if payload["is_interrupt"] == true => {
@@ -143,7 +155,9 @@ fn summarize_response(v: &Value) -> String {
         return squash(c, MAX_LEN);
     }
     if let Value::Object(o) = v {
-        for k in ["stdout", "output", "content", "filePath", "message"] {
+        for k in [
+            "stdout", "stderr", "output", "content", "filePath", "message",
+        ] {
             if let Some(s) = o.get(k).and_then(Value::as_str).filter(|s| !s.is_empty()) {
                 return squash(s, MAX_LEN);
             }
@@ -280,6 +294,43 @@ mod tests {
         assert_eq!(acts[0].result, "Exit code 1");
         assert_eq!(acts[2].result, "nope");
         assert_eq!(acts[2].duration_ms, None);
+    }
+
+    #[test]
+    fn bash_responses_use_stdout_then_stderr_and_flag_interrupts() {
+        let events = [
+            ev("PreToolUse", 0, Some("a"), json!({})),
+            ev(
+                "PostToolUse",
+                5,
+                Some("a"),
+                json!({"tool_response": {"stdout": "", "stderr": "warn: x", "interrupted": false, "isImage": false}}),
+            ),
+            ev("PreToolUse", 6, Some("b"), json!({})),
+            ev(
+                "PostToolUse",
+                9,
+                Some("b"),
+                json!({"tool_response": {"stdout": "partial", "stderr": "", "interrupted": true}}),
+            ),
+        ];
+        let acts = pair(&events);
+        assert_eq!(
+            (acts[0].outcome, acts[0].result.as_str()),
+            (Outcome::Ok, "warn: x")
+        );
+        assert_eq!(
+            (acts[1].outcome, acts[1].result.as_str()),
+            (Outcome::Interrupted, "partial")
+        );
+    }
+
+    #[test]
+    fn actions_carry_tool_use_and_agent_ids() {
+        let events = [ev("PreToolUse", 0, Some("a"), json!({"agent_id": "ag1"}))];
+        let acts = pair(&events);
+        assert_eq!(acts[0].tool_use_id.as_deref(), Some("a"));
+        assert_eq!(acts[0].agent_id.as_deref(), Some("ag1"));
     }
 
     #[test]
