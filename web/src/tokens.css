@@ -1,0 +1,82 @@
+@font-face {
+  font-family: "Geist Mono";
+  src: url("../node_modules/geist/dist/fonts/geist-mono/GeistMono-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Geist";
+  src: url("../node_modules/geist/dist/fonts/geist-sans/Geist-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root {
+  /* surfaces */
+  --bg: #0b0c0e;
+  --raised: #101215;
+  --hair: rgba(255, 255, 255, 0.08);
+  --hair-strong: rgba(255, 255, 255, 0.16);
+  --scrim: rgba(0, 0, 0, 0.6);
+
+  /* text */
+  --text: #e7e9ee;
+  --muted: #8b919c;
+  --faint: #5b616b;
+
+  /* accent: live, focus, playhead */
+  --accent: #7ee787;
+  --accent-tint: rgba(126, 231, 135, 0.06);
+  --accent-tint-strong: rgba(126, 231, 135, 0.12);
+
+  /* status */
+  --failed: #ff6b6b;
+  --failed-tint: rgba(255, 107, 107, 0.08);
+  --interrupted: #e5c558;
+
+  /* diff */
+  --diff-del: rgba(255, 107, 107, 0.12);
+  --diff-add: rgba(126, 231, 135, 0.1);
+
+  /* tool hues: tool name and heatmap cell only */
+  --tool-bash: #e5c558;
+  --tool-read: #79b8ff;
+  --tool-edit: #b392f0;
+  --tool-grep: #56d4c8;
+  --tool-web: #6cb6ff;
+  --tool-other: #8b919c;
+
+  /* type */
+  --mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --sans: "Geist", -apple-system, "Segoe UI", sans-serif;
+  --fs-sm: 12px;
+  --fs-md: 13px;
+  --fs-lg: 14px;
+  --fs-xl: 26px;
+  --fs-xl-small: 22px;
+
+  /* spacing, 4px grid */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --sp-10: 40px;
+  --sp-12: 48px;
+
+  /* shape */
+  --radius: 6px;
+  --hit: 44px;
+  --row-h: 28px;
+  --sidebar-w: 240px;
+  --band-h: 64px;
+
+  /* motion */
+  --dur-fast: 150ms;
+  --dur-panel: 280ms;
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  color-scheme: dark;
+}

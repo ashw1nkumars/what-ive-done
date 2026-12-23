@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   fetchActions,
   fetchEvents,
@@ -10,9 +10,14 @@ import {
   type SessionSummary,
 } from "./api";
 import { Insights } from "./components/Insights";
+import { Pulse } from "./components/Pulse";
 import { Replay } from "./components/Replay";
+import { Shortcuts } from "./components/Shortcuts";
+import { EmptyState, MainSkeleton, Unreachable } from "./components/States";
+import { Summary } from "./components/Summary";
 import { dateTime, duration } from "./format";
 import { buildSteps } from "./steps";
+import { TranscriptSkeleton } from "./components/Transcript";
 
 interface Loaded {
   id: string;
@@ -32,20 +37,25 @@ function useHashSession(): [string, (id: string) => void] {
 }
 
 const POLL_MS = 2000;
+const ARRIVING_MS = 4000;
 
 export function App() {
   const [sessions, setSessions] = useState<SessionSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [selected, select] = useHashSession();
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [stats, setStats] = useState<{ id: string; value: SessionStats } | null>(null);
   const [view, setView] = useState<"replay" | "insights">("replay");
   const [live, setLive] = useState(false);
+  const [arriving, setArriving] = useState(false);
+  const [help, setHelp] = useState(false);
   const [focus, setFocus] = useState<{ id: string; n: number } | null>(null);
+  const idle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
     fetchSessions().then(setSessions, (e: Error) => setError(e.message));
-  }, []);
+  }, [attempt]);
 
   const current = selected || sessions?.[sessions.length - 1]?.id || "";
 
@@ -63,7 +73,7 @@ export function App() {
     return () => {
       live = false;
     };
-  }, [current]);
+  }, [current, attempt]);
 
   const loadedRef = useRef(loaded);
   useEffect(() => {
@@ -90,6 +100,11 @@ export function App() {
           prev && prev.id === current ? { id: current, events: [...prev.events.slice(0, have), ...fresh], actions } : prev,
         );
         setStats({ id: current, value });
+        if (fresh.length > 0) {
+          setArriving(true);
+          clearTimeout(idle.current);
+          idle.current = setTimeout(() => setArriving(false), ARRIVING_MS);
+        }
       } catch (e) {
         setError((e as Error).message);
       } finally {
@@ -97,8 +112,30 @@ export function App() {
       }
     };
     const id = setInterval(tick, POLL_MS);
-    return () => clearInterval(id);
+    return () => {
+      clearInterval(id);
+      clearTimeout(idle.current);
+      setArriving(false);
+    };
   }, [live, current]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (t.tagName === "INPUT" || t.tagName === "TEXTAREA") return;
+      if (e.key === "?") {
+        e.preventDefault();
+        setHelp((h) => !h);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const retry = useCallback(() => {
+    setError(null);
+    setAttempt((n) => n + 1);
+  }, []);
 
   const steps = useMemo(
     () => (loaded && loaded.id === current ? buildSteps(loaded.events, loaded.actions) : []),
@@ -106,57 +143,108 @@ export function App() {
   );
   const summary = sessions?.find((s) => s.id === current);
   const ready = loaded?.id === current;
+  const currentStats = stats?.id === current ? stats.value : null;
+  const none = sessions?.length === 0;
 
   return (
     <div className="app">
-      <aside className="sidebar">
+      <aside className="sidebar" aria-label="Sessions">
         <div className="brand">
-          what-ive-done <span>wid</span>
+          <span className="logo">wid</span>
+          <span className="muted">what-ive-done</span>
         </div>
-        {sessions?.length === 0 && <div className="empty">No sessions recorded yet.</div>}
-        {[...(sessions ?? [])].reverse().map((s) => (
-          <div key={s.id} className={`session ${s.id === current ? "on" : ""}`} onClick={() => select(s.id)}>
-            <div className="prompt">{s.first_prompt ?? s.id}</div>
-            <div className="meta">
-              <span>{dateTime(s.first_ms)}</span>
-              <span>{duration(s.last_ms - s.first_ms)}</span>
-              <span>{s.tool_calls} tools</span>
-              {s.failed > 0 && <span className="bad">{s.failed} failed</span>}
-            </div>
-          </div>
-        ))}
+        <nav className="slist">
+          {!sessions && !error && Array.from({ length: 4 }, (_, i) => <div key={i} className="session skel-row"><div className="skel" style={{ width: "80%", height: 12 }} /><div className="skel" style={{ width: "50%", height: 10, marginTop: 8 }} /></div>)}
+          {[...(sessions ?? [])].reverse().map((s) => (
+            <button key={s.id} type="button" className={`session ${s.id === current ? "on" : ""}`} aria-current={s.id === current} onClick={() => select(s.id)}>
+              <span className="prompt">{s.first_prompt ?? s.id}</span>
+              <span className="meta">
+                <span>{dateTime(s.first_ms)}</span>
+                <span>{duration(s.last_ms - s.first_ms)}</span>
+                <span>{s.tool_calls} tools</span>
+                {s.failed > 0 && <span className="failed">{s.failed} failed</span>}
+              </span>
+            </button>
+          ))}
+        </nav>
+        <button type="button" className="hint" onClick={() => setHelp(true)}>
+          <kbd>?</kbd> shortcuts
+        </button>
       </aside>
       <main className="main">
-        <div className="head">
-          <h1>{summary?.first_prompt ?? current ?? ""}</h1>
-          <span className="muted mono">{summary?.cwd}</span>
-          <label className="live" title="Poll for new events every two seconds">
-            <span className={`dot ${live ? "on" : ""}`} />
-            <input type="checkbox" checked={live} onChange={(e) => setLive(e.target.checked)} />
-            Live
+        {sessions && sessions.length > 0 && (
+          <label className="session-pick">
+            <span className="sr">Session</span>
+            <select value={current} onChange={(e) => select(e.target.value)}>
+              {[...sessions].reverse().map((s) => (
+                <option key={s.id} value={s.id}>
+                  {dateTime(s.first_ms)}  {s.first_prompt ?? s.id}
+                </option>
+              ))}
+            </select>
           </label>
-          <div className="tabs">
-            <button className={view === "replay" ? "on" : ""} onClick={() => setView("replay")}>Replay</button>
-            <button className={view === "insights" ? "on" : ""} onClick={() => setView("insights")}>Insights</button>
-          </div>
-        </div>
-        {error && <div className="empty bad">{error}</div>}
-        {!ready && !error && current && <div className="empty">Loading...</div>}
-        {ready && summary && (
-          <div className="pane" hidden={view !== "replay"}>
-            <Replay key={current} session={current} steps={steps} start={summary.first_ms} live={live} focus={focus} />
-          </div>
         )}
-        {ready && view === "insights" && stats?.id === current && (
-          <Insights
-            stats={stats.value}
-            onOpen={(id) => {
-              setFocus({ id, n: (focus?.n ?? 0) + 1 });
-              setView("replay");
-            }}
-          />
+        {error && <Unreachable message={error} onRetry={retry} />}
+        {!error && none && <EmptyState />}
+        {!error && !none && (
+          <>
+            <header className="head">
+              <div className="headtext">
+                {summary || !sessions ? <Summary stats={currentStats} /> : null}
+                <p className="prompt-line">
+                  {summary ? (
+                    <>
+                      <span className="ptext">{summary.first_prompt ?? summary.id}</span>
+                      {summary.cwd && <span className="cwd">{summary.cwd}</span>}
+                    </>
+                  ) : (
+                    <span className="skel" style={{ width: 280, height: 14 }} aria-hidden="true" />
+                  )}
+                </p>
+              </div>
+              <div className="headctl">
+                <div className="livebox">
+                  <button type="button" role="switch" aria-checked={live} className={`chip live ${live ? "on" : ""}`} onClick={() => setLive(!live)} title="Poll for new events every two seconds">
+                    Live
+                  </button>
+                  <Pulse active={live && arriving} />
+                  <span className={`livelabel ${live && arriving ? "on" : ""}`}>{live && arriving ? "live" : "idle"}</span>
+                </div>
+                <div className="tabs" role="tablist" aria-label="View">
+                  <button type="button" role="tab" aria-selected={view === "replay"} className={view === "replay" ? "on" : ""} onClick={() => setView("replay")}>
+                    Replay
+                  </button>
+                  <button type="button" role="tab" aria-selected={view === "insights"} className={view === "insights" ? "on" : ""} onClick={() => setView("insights")}>
+                    Insights
+                  </button>
+                </div>
+              </div>
+            </header>
+            {!ready && (
+              <div className="body">
+                <MainSkeleton />
+                <TranscriptSkeleton />
+              </div>
+            )}
+            {ready && summary && (
+              <div className="pane" hidden={view !== "replay"}>
+                <Replay key={current} session={current} steps={steps} start={summary.first_ms} cwd={summary.cwd} live={live} active={view === "replay" && !help} focus={focus} />
+              </div>
+            )}
+            {ready && view === "insights" && currentStats && (
+              <Insights
+                stats={currentStats}
+                cwd={summary?.cwd ?? null}
+                onOpen={(id) => {
+                  setFocus({ id, n: (focus?.n ?? 0) + 1 });
+                  setView("replay");
+                }}
+              />
+            )}
+          </>
         )}
       </main>
+      {help && <Shortcuts onClose={() => setHelp(false)} />}
     </div>
   );
 }
