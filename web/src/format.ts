@@ -24,17 +24,15 @@ export function duration(ms: number | null): string {
 }
 
 const TOOL_HUES: Record<string, string> = {
-  Read: "#7a9cc6",
-  Grep: "#5fb3a8",
-  Glob: "#5fb3a8",
-  Bash: "#d3a14a",
-  Edit: "#a98bd6",
-  MultiEdit: "#a98bd6",
-  Write: "#a98bd6",
-  WebFetch: "#6fb0d6",
-  WebSearch: "#6fb0d6",
-  Task: "#6fb0d6",
-  Agent: "#6fb0d6",
+  Bash: "var(--tool-bash)",
+  Read: "var(--tool-read)",
+  Edit: "var(--tool-edit)",
+  MultiEdit: "var(--tool-edit)",
+  Write: "var(--tool-edit)",
+  Grep: "var(--tool-grep)",
+  Glob: "var(--tool-grep)",
+  WebFetch: "var(--tool-web)",
 };
 
-export const toolColor = (tool: string | null): string => (tool && TOOL_HUES[tool]) || "#7d8596";
+/** CSS color (a token reference) for a tool's name and heatmap cell. */
+export const toolColor = (tool: string | null): string => (tool && TOOL_HUES[tool]) || "var(--tool-other)";
