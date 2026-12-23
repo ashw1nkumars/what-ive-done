@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { elapsed, duration, toolColor } from "../format";
 import { SPEEDS, usePlayback } from "../playback";
-import { applyFilters, emptyFilters, isFailure, type Filters, type Step } from "../steps";
+import { applyFilters, emptyFilters, isFailure, stickToEnd, type Filters, type Step } from "../steps";
 import { Detail } from "./Detail";
 import { Strip } from "./Strip";
 
@@ -9,6 +9,10 @@ interface Props {
   session: string;
   steps: Step[];
   start: number;
+  /** Follow the end of a session that is still being recorded. */
+  live: boolean;
+  /** Ask the replay to jump to a tool call; `n` makes repeat requests distinct. */
+  focus: { id: string; n: number } | null;
 }
 
 function toggled(set: Set<string>, v: string): Set<string> {
@@ -17,12 +21,28 @@ function toggled(set: Set<string>, v: string): Set<string> {
   return next;
 }
 
-export function Replay({ session, steps, start }: Props) {
+export function Replay({ session, steps, start, live, focus }: Props) {
   const [filters, setFilters] = useState<Filters>(emptyFilters);
   const visible = useMemo(() => applyFilters(steps, filters), [steps, filters]);
   const times = useMemo(() => visible.map((s) => s.ts_ms), [visible]);
   const pb = usePlayback(times);
   const cursorRow = useRef<HTMLDivElement>(null);
+
+  // Derived-state pattern: react to a new focus request while rendering.
+  const [seenFocus, setSeenFocus] = useState<number | null>(null);
+  if (focus && focus.n !== seenFocus) {
+    setSeenFocus(focus.n);
+    setFilters(emptyFilters());
+    const at = steps.findIndex((s) => s.action?.tool_use_id === focus.id);
+    if (at >= 0) pb.jump(at);
+  }
+
+  // Live mode: stay on the newest step unless the user moved away from it.
+  const [seenTotal, setSeenTotal] = useState(visible.length);
+  if (visible.length !== seenTotal) {
+    setSeenTotal(visible.length);
+    if (live) pb.jump(stickToEnd(pb.cursor, seenTotal, visible.length));
+  }
 
   const tools = useMemo(() => [...new Set(steps.flatMap((s) => (s.tool && s.action ? [s.tool] : [])))].sort(), [steps]);
   const events = useMemo(() => [...new Set(steps.map((s) => s.event))].sort(), [steps]);

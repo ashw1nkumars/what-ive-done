@@ -15,6 +15,8 @@ export interface Playback {
   playing: boolean;
   speed: number;
   seek: (n: number) => void;
+  /** Move to a step without clamping, for use right before the step list changes. */
+  jump: (n: number) => void;
   step: (delta: number) => void;
   toggle: () => void;
   setSpeed: (s: number) => void;
@@ -50,5 +52,7 @@ export function usePlayback(times: number[]): Playback {
     setWantPlay(true);
   }, [playing, at, last]);
 
-  return { cursor: at, playing, speed, seek, step, toggle, setSpeed };
+  const jump = useCallback((n: number) => setCursor(Math.max(0, n)), []);
+
+  return { cursor: at, playing, speed, seek, jump, step, toggle, setSpeed };
 }

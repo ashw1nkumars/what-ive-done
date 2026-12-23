@@ -38,7 +38,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
 .main { display: grid; grid-template-rows: auto auto minmax(0, 1fr); min-width: 0; min-height: 0; height: 100%; overflow: hidden; }
 .head { padding: 12px 18px 4px; display: flex; align-items: baseline; gap: 14px; }
 .head h1 { font-size: 15px; margin: 0; font-weight: 600; }
-.tabs { display: flex; gap: 2px; margin-left: auto; }
+.tabs { display: flex; gap: 2px; }
+.head .live { margin-left: auto; }
 .tabs button { border: 0; background: none; color: var(--muted); border-radius: 4px; }
 .tabs button.on { color: var(--text); background: var(--raised); }
 
@@ -111,10 +112,14 @@ pre.code.err { border-color: #5a2a30; }
 .bar .val { text-align: right; color: var(--muted); font-family: var(--mono); font-size: 12px; }
 table.slow { border-collapse: collapse; width: 100%; }
 table.slow td, table.slow th { text-align: left; padding: 5px 10px 5px 0; border-top: 1px solid var(--line); font-size: 12px; }
+table.slow.narrow { max-width: 680px; }
+table.slow:not(.narrow) th:nth-child(-n+2) { width: 80px; }
 table.slow th { color: var(--faint); font-weight: 600; border-top: 0; }
 table.slow td.in { font-family: var(--mono); color: var(--muted); max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 table.slow tr.go { cursor: pointer; }
 table.slow tr.go:hover { background: var(--panel); }
+.pane { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; overflow: hidden; }
+.pane[hidden] { display: none; }
 .live { display: flex; align-items: center; gap: 6px; color: var(--muted); }
 .live input { accent-color: var(--accent); }
 .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }

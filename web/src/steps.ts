@@ -86,3 +86,8 @@ export function applyFilters(steps: Step[], f: Filters): Step[] {
 
 export const isFailure = (s: Step) =>
   s.action?.outcome === "failed" || s.action?.outcome === "interrupted";
+
+/** Live mode: keep following the end if the cursor was on the last step. */
+export function stickToEnd(cursor: number, prevTotal: number, nextTotal: number): number {
+  return prevTotal > 0 && cursor >= prevTotal - 1 ? Math.max(0, nextTotal - 1) : cursor;
+}

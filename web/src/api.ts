@@ -75,14 +75,15 @@ export const fetchSessions = async () =>
 
 const PAGE = 1000;
 
-export async function fetchAllEvents(id: string): Promise<EventRow[]> {
+/** Events from `offset` on, following pages until the end. */
+export async function fetchEvents(id: string, offset = 0): Promise<EventRow[]> {
   const all: EventRow[] = [];
   for (;;) {
     const page = await getJson<{ total: number; events: EventRow[] }>(
-      `/api/sessions/${enc(id)}/events?limit=${PAGE}&offset=${all.length}`,
+      `/api/sessions/${enc(id)}/events?limit=${PAGE}&offset=${offset + all.length}`,
     );
     all.push(...page.events);
-    if (page.events.length === 0 || all.length >= page.total) return all;
+    if (page.events.length === 0 || offset + all.length >= page.total) return all;
   }
 }
 
