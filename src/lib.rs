@@ -1,8 +1,11 @@
+pub mod actions;
 pub mod event;
 pub mod init;
 pub mod project;
 pub mod record;
+pub mod report;
 pub mod store;
+pub mod timefmt;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
