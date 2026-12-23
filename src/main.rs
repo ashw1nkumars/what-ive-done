@@ -1,6 +1,7 @@
 use clap::{Parser, Subcommand};
+use std::io::Write;
 use wid::store::Store;
-use wid::{actions, project, report};
+use wid::{actions, doctor, export, project, report, serve};
 
 /// A flight recorder for Claude Code hook events.
 #[derive(Parser)]
@@ -8,6 +9,11 @@ use wid::{actions, project, report};
 struct Cli {
     #[command(subcommand)]
     command: Command,
+}
+
+#[derive(Clone, clap::ValueEnum)]
+enum Format {
+    Jsonl,
 }
 
 #[derive(Subcommand)]
@@ -32,6 +38,22 @@ enum Command {
         /// Session id or a unique prefix.
         session: String,
     },
+    /// Write events to stdout.
+    Export {
+        /// Limit to one session (id or unique prefix).
+        #[arg(long)]
+        session: Option<String>,
+        #[arg(long, value_enum, default_value = "jsonl")]
+        format: Format,
+    },
+    /// Serve a read-only timeline at http://127.0.0.1:<port>.
+    Serve {
+        /// Port to listen on; 0 picks a free one.
+        #[arg(long, default_value_t = 7878)]
+        port: u16,
+    },
+    /// Check that the database, hook config and binary path agree.
+    Doctor,
     /// Per-tool counts, failure rate and duration percentiles.
     Stats {
         /// Limit to one session (id or unique prefix).
@@ -71,6 +93,40 @@ fn run(command: Command) -> wid::Result<()> {
             print!("{}", report::actions(&actions::pair(&events)));
             Ok(())
         }
+        Command::Export { session, format } => {
+            let store = open_store()?;
+            let id = session.map(|k| store.resolve_session(&k)).transpose()?;
+            let events = store.events(id.as_deref())?;
+            match format {
+                Format::Jsonl => print_stdout(&export::jsonl(&events)),
+            }
+        }
+        Command::Serve { port } => {
+            let db = data_dir()?.join(project::DB_NAME);
+            serve::run(&db, port, |port| {
+                println!("serving http://127.0.0.1:{port} (read-only, ctrl-c to stop)");
+                let _ = std::io::stdout().flush();
+            })
+        }
+        Command::Doctor => {
+            let exe = std::env::current_exe()?;
+            let mut failed = false;
+            for f in doctor::check(&data_dir()?, &exe) {
+                let tag = match f.level {
+                    doctor::Level::Ok => "ok  ",
+                    doctor::Level::Warn => "warn",
+                    doctor::Level::Fail => {
+                        failed = true;
+                        "FAIL"
+                    }
+                };
+                println!("{tag}  {}", f.message);
+            }
+            if failed {
+                std::process::exit(1);
+            }
+            Ok(())
+        }
         Command::Stats { session } => {
             let store = open_store()?;
             let ids = match session {
@@ -87,10 +143,21 @@ fn run(command: Command) -> wid::Result<()> {
     }
 }
 
+fn data_dir() -> wid::Result<std::path::PathBuf> {
+    Ok(project::find_wid_dir(&std::env::current_dir()?)
+        .ok_or("no .wid directory found here or above; run `wid init` first")?)
+}
+
 fn open_store() -> wid::Result<Store> {
-    let dir = project::find_wid_dir(&std::env::current_dir()?)
-        .ok_or("no .wid directory found here or above; run `wid init` first")?;
-    Store::open(&dir.join(project::DB_NAME))
+    Store::open(&data_dir()?.join(project::DB_NAME))
+}
+
+/// Print without panicking when the reader closes the pipe early (`| head`).
+fn print_stdout(text: &str) -> wid::Result<()> {
+    match std::io::stdout().write_all(text.as_bytes()) {
+        Err(e) if e.kind() != std::io::ErrorKind::BrokenPipe => Err(e.into()),
+        _ => Ok(()),
+    }
 }
 
 fn init(local: bool) -> wid::Result<()> {

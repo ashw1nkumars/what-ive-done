@@ -14,6 +14,19 @@ pub enum Outcome {
     Pending,
 }
 
+impl Action {
+    pub fn to_json(&self) -> Value {
+        serde_json::json!({
+            "tool": self.tool,
+            "start_ms": self.start_ms,
+            "duration_ms": self.duration_ms,
+            "outcome": self.outcome.label(),
+            "input": self.input,
+            "result": self.result,
+        })
+    }
+}
+
 impl Outcome {
     pub fn label(self) -> &'static str {
         match self {

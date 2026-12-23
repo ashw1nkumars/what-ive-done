@@ -40,6 +40,20 @@ impl Event {
         })
     }
 
+    /// Flat JSON view used by export and the web timeline.
+    pub fn to_json(&self) -> Value {
+        serde_json::json!({
+            "session_id": self.session_id,
+            "event": self.name,
+            "tool_name": self.tool_name,
+            "tool_use_id": self.tool_use_id,
+            "ts_ms": self.ts_ms,
+            "cwd": self.cwd,
+            "duration_ms": self.duration_ms,
+            "payload": self.payload_json(),
+        })
+    }
+
     pub fn payload_json(&self) -> Value {
         serde_json::from_str(&self.payload).unwrap_or(Value::Null)
     }
@@ -66,6 +80,16 @@ mod tests {
         assert_eq!(e.ts_ms, 42);
         assert_eq!(e.duration_ms, None);
         assert_eq!(e.payload_json()["tool_input"]["command"], "ls");
+    }
+
+    #[test]
+    fn json_view_embeds_the_payload_as_an_object() {
+        let e = Event::parse(r#"{"session_id":"s","hook_event_name":"Stop","x":1}"#, 5).unwrap();
+        let v = e.to_json();
+        assert_eq!(v["event"], "Stop");
+        assert_eq!(v["ts_ms"], 5);
+        assert_eq!(v["payload"]["x"], 1);
+        assert!(v["tool_name"].is_null());
     }
 
     #[test]
