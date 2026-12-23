@@ -48,22 +48,26 @@ Session arguments accept a unique prefix of the id.
 
 `wid serve` opens a local web app for exploring a session. It is a single binary: the React app in `web/` is built to one HTML file and embedded at compile time.
 
-![Replaying a session: scrubber, step list and an edit shown as a diff](docs/img/replay-diff.png)
+![Replaying a session: activity heatmap, two-line transcript and an edit shown as a diff](docs/img/replay-diff.png)
 
-- **Replay**: a scrubber with one bar per step (failures in red), play, pause and step controls, and speeds from 1x to 30x. Replay follows the real gaps between steps, compressed by the speed and capped so an idle minute never stalls it. Space plays or pauses, the arrow keys step.
-- **Steps**: a tool call's start and finish are one row with its duration and outcome. Prompts, stops, notifications and subagent boundaries are their own rows.
-- **Detail**: the command, the raw error or denial reason, the result, and for file edits a line diff built from the tool's old and new strings (full content for writes).
-- **Filters**: by tool, by event, and free text.
+- **Summary**: the session as one sentence, such as "8 minutes. 105 tool calls, 7 failed. Mostly Bash.", with the prompt under it.
+- **Activity band**: one cell per tool call, colored by tool, stacked by time. Failures carry an outline, so they do not rely on color. Click or drag to scrub; hover for tool, time and duration.
+- **Transcript**: each call is two lines, `Tool(args)` with its duration, then a one-line result such as "created, 41 lines". Prompts, stops and permission events are separator rows. Rows after the playhead are dimmed, and long sessions are windowed.
+- **Replay**: play, pause and step, with speeds from 1x to 30x. Replay follows the real gaps between steps, compressed by the speed and capped so an idle minute never stalls it.
+- **Detail**: tabs for Changes (a line diff built from the tool's old and new strings, full content for writes), Input, Result and Raw, with the tool-use id one click from your clipboard.
+- **Filters**: tool chips with counts, an Events menu, and free text search.
+- **Keyboard**: `J` and `K` step, `Space` plays or pauses, `/` searches, `?` lists the shortcuts.
+- **Small screens**: the session list becomes a dropdown, the band scrolls inside itself, and the detail opens as a full-height sheet.
 
 ![Filtering to failures](docs/img/replay-failures.png)
 
-- **Insights**: time and failure rate per tool, the ten slowest actions (click one to jump to it in the replay) and a per-tool table with median and p95.
+- **Insights**: time by tool, failure rate rings, the ten slowest actions (click one to jump to it in the replay) and a per-tool table with median and p95.
 
 ![Insights for a session](docs/img/insights.png)
 
-- **Live**: the Live toggle polls every two seconds and follows a session that is still being recorded, staying on the newest step unless you move away.
+- **Live**: the Live toggle polls every two seconds and follows a session that is still being recorded, staying on the newest step unless you move away. A small ring pulses while events arrive.
 
-The screenshots above come from a synthetic session, never real data (see below). `scripts/screenshots.mjs` regenerates them.
+The screenshots above come from a synthetic session, never real data (see below). `scripts/screenshots.mjs` regenerates them, along with the mobile views in `docs/img/`.
 
 ### JSON API
 
