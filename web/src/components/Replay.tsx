@@ -1,16 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { elapsed, duration, toolColor } from "../format";
+import { elapsed, toolColor } from "../format";
 import { SPEEDS, usePlayback } from "../playback";
-import { applyFilters, emptyFilters, isFailure, stickToEnd, type Filters, type Step } from "../steps";
+import { applyFilters, emptyFilters, stickToEnd, type Filters, type Step } from "../steps";
 import { Detail } from "./Detail";
-import { Strip } from "./Strip";
+import { EventsMenu } from "./EventsMenu";
+import { Heatband } from "./Heatband";
+import { Icon } from "./Icon";
+import { Transcript } from "./Transcript";
 
 interface Props {
   session: string;
   steps: Step[];
   start: number;
+  cwd: string | null;
   /** Follow the end of a session that is still being recorded. */
   live: boolean;
+  /** False while another view is on screen, so keys do not act on a hidden replay. */
+  active: boolean;
   /** Ask the replay to jump to a tool call; `n` makes repeat requests distinct. */
   focus: { id: string; n: number } | null;
 }
@@ -21,12 +27,14 @@ function toggled(set: Set<string>, v: string): Set<string> {
   return next;
 }
 
-export function Replay({ session, steps, start, live, focus }: Props) {
+export function Replay({ session, steps, start, cwd, live, active, focus }: Props) {
   const [filters, setFilters] = useState<Filters>(emptyFilters);
   const visible = useMemo(() => applyFilters(steps, filters), [steps, filters]);
   const times = useMemo(() => visible.map((s) => s.ts_ms), [visible]);
   const pb = usePlayback(times);
-  const cursorRow = useRef<HTMLDivElement>(null);
+  const search = useRef<HTMLInputElement>(null);
+  const closeSheet = useRef<HTMLButtonElement>(null);
+  const [sheet, setSheet] = useState(false);
 
   // Derived-state pattern: react to a new focus request while rendering.
   const [seenFocus, setSeenFocus] = useState<number | null>(null);
@@ -44,43 +52,61 @@ export function Replay({ session, steps, start, live, focus }: Props) {
     if (live) pb.jump(stickToEnd(pb.cursor, seenTotal, visible.length));
   }
 
-  const tools = useMemo(() => [...new Set(steps.flatMap((s) => (s.tool && s.action ? [s.tool] : [])))].sort(), [steps]);
+  const toolCounts = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const s of steps) if (s.tool && s.action) m.set(s.tool, (m.get(s.tool) ?? 0) + 1);
+    return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  }, [steps]);
   const events = useMemo(() => [...new Set(steps.map((s) => s.event))].sort(), [steps]);
-  const current = visible[Math.min(pb.cursor, visible.length - 1)] ?? null;
   const total = visible.length;
+  const index = Math.min(pb.cursor, total - 1);
+  const current = visible[index] ?? null;
 
   useEffect(() => {
-    cursorRow.current?.scrollIntoView({ block: "nearest" });
-  }, [pb.cursor, total]);
-
-  useEffect(() => {
+    if (!active) return;
     const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       const t = e.target as HTMLElement;
-      if (t.tagName === "INPUT" || t.tagName === "SELECT" || t.getAttribute("role") === "slider") return;
-      if (e.key === " ") pb.toggle();
-      else if (e.key === "ArrowRight") pb.step(1);
-      else if (e.key === "ArrowLeft") pb.step(-1);
+      const typing = t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA";
+      if (typing) return;
+      if (e.key === "/") search.current?.focus();
+      else if (e.key === " " && t.tagName !== "BUTTON" && t.getAttribute("role") !== "tab") pb.toggle();
+      else if (e.key === "j" || e.key === "J" || (e.key === "ArrowRight" && t.getAttribute("role") !== "slider")) pb.step(1);
+      else if (e.key === "k" || e.key === "K" || (e.key === "ArrowLeft" && t.getAttribute("role") !== "slider")) pb.step(-1);
       else return;
       e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [pb]);
+  }, [pb, active]);
 
-  const rel = (s: Step) => elapsed(s.ts_ms - start);
+  useEffect(() => {
+    if (sheet && window.matchMedia("(max-width: 900px)").matches) closeSheet.current?.focus();
+  }, [sheet]);
+
+  const clear = () => setFilters({ ...filters, events: new Set() });
 
   return (
-    <>
-      <div className="controls">
-        <div className="transport">
-          <button onClick={() => pb.step(-1)} disabled={pb.cursor <= 0} aria-label="Step back" title="Step back (left arrow)">
-            Back
+    <div className="replay">
+      <Heatband steps={visible} cursor={index} start={start} onSeek={pb.seek} />
+      <div className="transport">
+        <div className="tbtns">
+          <button type="button" className="icon-btn" onClick={() => pb.step(-1)} disabled={pb.cursor <= 0} aria-label="Step back" title="Step back (K)">
+            <Icon name="back" />
           </button>
-          <button className={pb.playing ? "on" : ""} onClick={pb.toggle} disabled={total === 0} aria-label={pb.playing ? "Pause" : "Play"} title="Play or pause (space)">
-            {pb.playing ? "Pause" : "Play"}
+          <button
+            type="button"
+            className={`icon-btn ${pb.playing ? "on" : ""}`}
+            onClick={pb.toggle}
+            disabled={total === 0}
+            aria-label={pb.playing ? "Pause" : "Play"}
+            aria-pressed={pb.playing}
+            title="Play or pause (Space)"
+          >
+            <Icon name={pb.playing ? "pause" : "play"} />
           </button>
-          <button onClick={() => pb.step(1)} disabled={pb.cursor >= total - 1} aria-label="Step forward" title="Step forward (right arrow)">
-            Step
+          <button type="button" className="icon-btn" onClick={() => pb.step(1)} disabled={pb.cursor >= total - 1} aria-label="Step forward" title="Step forward (J)">
+            <Icon name="step" />
           </button>
           <select value={pb.speed} onChange={(e) => pb.setSpeed(Number(e.target.value))} aria-label="Speed">
             {SPEEDS.map((s) => (
@@ -89,75 +115,71 @@ export function Replay({ session, steps, start, live, focus }: Props) {
               </option>
             ))}
           </select>
-          <span className="time">
-            {total === 0 ? "no steps" : `${pb.cursor + 1} / ${total}  ·  ${current ? rel(current) : ""}`}
-          </span>
         </div>
-        <Strip steps={visible} cursor={pb.cursor} onSeek={pb.seek} />
-        <div className="filters">
+        <span className="pos" aria-live="off">
+          {total === 0 ? "no steps" : `${index + 1} / ${total}`}
+          {current && <span className="at">{elapsed(current.ts_ms - start)}</span>}
+        </span>
+        <label className="search">
+          <Icon name="search" size={14} />
           <input
+            ref={search}
             type="search"
-            placeholder="Search steps"
+            placeholder="Search"
             aria-label="Search steps"
             value={filters.text}
             onChange={(e) => setFilters({ ...filters, text: e.target.value })}
+            onKeyDown={(e) => e.key === "Escape" && e.currentTarget.blur()}
           />
-          <span className="flabel">Tool</span>
-          {tools.map((t) => (
-            <button
-              key={t}
-              className={`chip ${filters.tools.has(t) ? "on" : ""}`}
-              style={{ borderLeft: `3px solid ${toolColor(t)}` }}
-              onClick={() => setFilters({ ...filters, tools: toggled(filters.tools, t) })}
-            >
-              {t}
-            </button>
-          ))}
-          <span className="flabel">Event</span>
-          {events.map((ev) => (
-            <button
-              key={ev}
-              className={`chip ${filters.events.has(ev) ? "on" : ""}`}
-              onClick={() => setFilters({ ...filters, events: toggled(filters.events, ev) })}
-            >
-              {ev}
-            </button>
-          ))}
-        </div>
+          <kbd aria-hidden="true">/</kbd>
+        </label>
       </div>
       <div className="work">
-        <div className="steps" role="listbox" aria-label="Steps">
-          {total === 0 && <div className="empty">No steps match the filters.</div>}
-          {visible.map((s, i) => (
-            <div
-              key={s.n}
-              ref={i === pb.cursor ? cursorRow : undefined}
-              role="option"
-              aria-selected={i === pb.cursor}
-              className={`step ${i === pb.cursor ? "cursor" : ""} ${i > pb.cursor ? "future" : ""}`}
-              onClick={() => pb.seek(i)}
-            >
-              <span className="t">{rel(s)}</span>
-              <span className={`tool ${s.action ? "" : "ev"}`} style={s.action ? { color: toolColor(s.tool) } : undefined}>
-                {s.action ? s.tool : s.event}
-              </span>
-              <span className="lab">
-                <span className={s.action ? `out-${s.action.outcome}` : undefined}>
-                  {s.agent_id && <span className="sub">{"> "}</span>}
-                  {s.label}
-                </span>
-                {s.action && (
-                  <span className="dur">
-                    {isFailure(s) ? "failed " : s.action.outcome === "denied" ? "denied " : ""}
-                    {duration(s.action.duration_ms)}
-                  </span>
-                )}
-              </span>
+        <section className="tcol" aria-label="Transcript">
+          <div className="filters">
+            <div className="chips">
+            {toolCounts.map(([t, n]) => (
+              <button
+                key={t}
+                type="button"
+                className={`chip ${filters.tools.has(t) ? "on" : ""}`}
+                aria-pressed={filters.tools.has(t)}
+                onClick={() => setFilters({ ...filters, tools: toggled(filters.tools, t) })}
+              >
+                <span style={{ color: toolColor(t) }}>{t}</span>
+                <span className="count">{n}</span>
+              </button>
+            ))}
             </div>
-          ))}
-        </div>
-        <Detail session={session} step={current} />
+            <EventsMenu
+              events={events}
+              selected={filters.events}
+              onToggle={(ev) => setFilters({ ...filters, events: toggled(filters.events, ev) })}
+              onClear={clear}
+            />
+          </div>
+          <Transcript
+            session={session}
+            steps={visible}
+            cursor={index}
+            start={start}
+            cwd={cwd}
+            onSelect={(i) => {
+              pb.seek(i);
+              setSheet(true);
+            }}
+          />
+        </section>
+        <section className={`dcol ${sheet ? "open" : ""}`} aria-label="Step detail">
+          <div className="sheet-bar">
+            <button ref={closeSheet} type="button" className="icon-btn" aria-label="Close detail" onClick={() => setSheet(false)}>
+              <Icon name="close" />
+            </button>
+            <span className="muted">Detail</span>
+          </div>
+          <Detail session={session} step={current} cwd={cwd} />
+        </section>
       </div>
-    </>
+    </div>
   );
 }

@@ -1,16 +1,17 @@
 import { collapseContext, diffLines, diffStat, type FileChange } from "../diff";
 
-export function DiffView({ change }: { change: FileChange }) {
+export function DiffView({ change, cwd }: { change: FileChange; cwd: string | null }) {
   const lines = diffLines(change.oldText, change.newText);
   const stat = diffStat(lines);
   const rows = change.mode === "write" ? lines : collapseContext(lines);
+  const path = cwd && change.path.startsWith(`${cwd}/`) ? change.path.slice(cwd.length + 1) : change.path;
   return (
     <div className="diff">
       <div className="file">
-        <span>
-          {change.path || "(no path)"} <span className="muted">{change.mode === "write" ? "write" : "edit"}</span>
+        <span className="path">
+          {path || "(no path)"} <span className="muted">{change.mode === "write" ? "write" : "edit"}</span>
         </span>
-        <span>
+        <span className="stat">
           <span className="add">+{stat.added}</span> <span className="del">-{stat.removed}</span>
         </span>
       </div>
