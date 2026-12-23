@@ -1,4 +1,5 @@
 pub mod event;
+pub mod init;
 pub mod project;
 pub mod record;
 pub mod store;
