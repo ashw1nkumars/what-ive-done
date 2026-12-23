@@ -31,6 +31,10 @@ const MIGRATIONS: &[&str] = &[
 ",
 ];
 
+const SELECT_EVENT: &str =
+    "SELECT session_id, event, tool_name, tool_use_id, ts_ms, cwd, duration_ms,
+     agent_id, prompt_id, payload FROM events";
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct SessionSummary {
     pub id: String,
@@ -108,11 +112,44 @@ impl Store {
 
     /// Events of one session, or of every session, in recording order.
     pub fn events(&self, session_id: Option<&str>) -> Result<Vec<Event>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT session_id, event, tool_name, tool_use_id, ts_ms, cwd, duration_ms, agent_id, prompt_id, payload
-             FROM events WHERE ?1 IS NULL OR session_id = ?1 ORDER BY ts_ms, id",
+        self.query_events(
+            &format!("{SELECT_EVENT} WHERE ?1 IS NULL OR session_id = ?1 ORDER BY ts_ms, id"),
+            params![session_id],
+        )
+    }
+
+    /// One page of a session's events plus the session's total event count.
+    pub fn session_events_page(
+        &self,
+        session_id: &str,
+        offset: i64,
+        limit: i64,
+    ) -> Result<(i64, Vec<Event>)> {
+        let total = self.conn.query_row(
+            "SELECT COUNT(*) FROM events WHERE session_id = ?1",
+            [session_id],
+            |r| r.get(0),
         )?;
-        let rows = stmt.query_map([session_id], |r| {
+        let page = self.query_events(
+            &format!("{SELECT_EVENT} WHERE session_id = ?1 ORDER BY ts_ms, id LIMIT ?2 OFFSET ?3"),
+            params![session_id, limit, offset],
+        )?;
+        Ok((total, page))
+    }
+
+    /// Every event that shares one tool use id within a session.
+    pub fn tool_use_events(&self, session_id: &str, tool_use_id: &str) -> Result<Vec<Event>> {
+        self.query_events(
+            &format!(
+                "{SELECT_EVENT} WHERE session_id = ?1 AND tool_use_id = ?2 ORDER BY ts_ms, id"
+            ),
+            params![session_id, tool_use_id],
+        )
+    }
+
+    fn query_events(&self, sql: &str, args: impl rusqlite::Params) -> Result<Vec<Event>> {
+        let mut stmt = self.conn.prepare_cached(sql)?;
+        let rows = stmt.query_map(args, |r| {
             Ok(Event {
                 session_id: r.get(0)?,
                 name: r.get(1)?,
@@ -299,6 +336,26 @@ mod tests {
         let all = store.events(None).unwrap();
         assert_eq!(all.iter().map(|e| e.ts_ms).collect::<Vec<_>>(), [1, 2]);
         assert_eq!(store.events(Some("a")).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn pages_and_tool_use_lookups() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("e.db")).unwrap();
+        for ts in 1..=5 {
+            let mut e = event("a", "PreToolUse", ts);
+            e.tool_use_id = Some(format!("t{}", ts % 2));
+            store.insert(&e).unwrap();
+        }
+        store.insert(&event("b", "Stop", 9)).unwrap();
+        let (total, page) = store.session_events_page("a", 1, 2).unwrap();
+        assert_eq!(
+            (total, page.iter().map(|e| e.ts_ms).collect::<Vec<_>>()),
+            (5, vec![2, 3])
+        );
+        assert!(store.session_events_page("a", 10, 2).unwrap().1.is_empty());
+        assert_eq!(store.tool_use_events("a", "t1").unwrap().len(), 3);
+        assert!(store.tool_use_events("b", "t1").unwrap().is_empty());
     }
 
     #[test]

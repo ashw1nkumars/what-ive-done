@@ -7,8 +7,9 @@ use std::time::Duration;
 
 use serde_json::json;
 
+use crate::api::{self, ApiError};
 use crate::store::Store;
-use crate::{actions, Result};
+use crate::Result;
 
 const PAGE: &str = include_str!("serve.html");
 
@@ -85,74 +86,26 @@ fn route(request_line: &str, host: &str, db: &Path, port: u16) -> Response {
         return reply("405 Method Not Allowed", "text/plain", "read-only");
     }
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
-    match path {
-        "/" => reply("200 OK", "text/html; charset=utf-8", PAGE),
-        "/api/sessions" => json_reply(db, |s| {
-            let list: Vec<_> = s
-                .sessions()?
-                .iter()
-                .map(|x| {
-                    json!({"id": x.id, "first_ms": x.first_ms, "last_ms": x.last_ms,
-                           "events": x.events, "tool_calls": x.tool_calls})
-                })
-                .collect();
-            Ok(json!(list))
-        }),
-        "/api/session" => {
-            let id = query
-                .split('&')
-                .find_map(|kv| kv.strip_prefix("id="))
-                .map(percent_decode)
-                .unwrap_or_default();
-            json_reply(db, |s| {
-                let events = s.session_events(&id)?;
-                let acts: Vec<_> = actions::pair(&events).iter().map(|a| a.to_json()).collect();
-                let events: Vec<_> = events.iter().map(|e| e.to_json()).collect();
-                Ok(json!({"events": events, "actions": acts}))
-            })
-        }
-        _ => reply("404 Not Found", "text/plain", "not found"),
+    let result = if path.starts_with("/api/") {
+        Store::open_read_only(db)
+            .map_err(|e| ApiError::Internal(e.to_string()))
+            .and_then(|store| api::get(&store, path, query))
+    } else {
+        Err(ApiError::NotFound(String::new()))
+    };
+    match (path, result) {
+        ("/", _) => reply("200 OK", "text/html; charset=utf-8", PAGE),
+        (_, Ok(v)) => reply("200 OK", "application/json", v.to_string()),
+        (_, Err(ApiError::NotFound(m))) => error_reply("404 Not Found", &m),
+        (_, Err(ApiError::BadRequest(m))) => error_reply("400 Bad Request", &m),
+        (_, Err(ApiError::Internal(m))) => error_reply("500 Internal Server Error", &m),
     }
 }
 
-fn json_reply(db: &Path, f: impl FnOnce(&Store) -> Result<serde_json::Value>) -> Response {
-    match Store::open_read_only(db).and_then(|s| f(&s)) {
-        Ok(v) => reply("200 OK", "application/json", v.to_string()),
-        Err(e) => reply("500 Internal Server Error", "text/plain", e.to_string()),
-    }
-}
-
-fn percent_decode(s: &str) -> String {
-    let bytes = s.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        let hex = bytes
-            .get(i + 1..i + 3)
-            .and_then(|h| std::str::from_utf8(h).ok())
-            .and_then(|h| u8::from_str_radix(h, 16).ok());
-        match (bytes[i], hex) {
-            (b'%', Some(b)) => {
-                out.push(b);
-                i += 3;
-            }
-            (c, _) => {
-                out.push(c);
-                i += 1;
-            }
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn decodes_percent_escapes() {
-        assert_eq!(percent_decode("a%2Fb%20c"), "a/b c");
-        assert_eq!(percent_decode("100%"), "100%");
-        assert_eq!(percent_decode("plain-id"), "plain-id");
-    }
+fn error_reply(status: &'static str, message: &str) -> Response {
+    reply(
+        status,
+        "application/json",
+        json!({"error": message}).to_string(),
+    )
 }

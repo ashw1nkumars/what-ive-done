@@ -41,12 +41,21 @@ fn record(raw: &str) -> Result<()> {
         Redactor::builtin()
     });
     redactor.apply(&mut value);
-    let stored = Event::from_value(value, now_ms())
+    let stored = Event::from_value(value, receive_ms())
         .and_then(|event| Store::open(&dir.join(DB_NAME))?.insert(&event));
     if let Err(e) = stored {
         log_error(&dir, &e.to_string());
     }
     Ok(())
+}
+
+/// `WID_RECORD_TS_MS` overrides the receive time. It exists so the synthetic
+/// session generator can lay events out over a realistic span; hooks never set it.
+fn receive_ms() -> i64 {
+    std::env::var("WID_RECORD_TS_MS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or_else(now_ms)
 }
 
 fn log_error(dir: &Path, message: &str) {
