@@ -1,0 +1,12 @@
+{
+  "session_id": "sess-fixture-1",
+  "transcript_path": "/work/demo/.transcript.jsonl",
+  "cwd": "/work/demo",
+  "hook_event_name": "PostToolBatch",
+  "tool_calls": [
+    {
+      "tool_name": "Edit",
+      "tool_use_id": "toolu_fx03"
+    }
+  ]
+}

@@ -7,7 +7,8 @@ use crate::event::Event;
 use crate::Result;
 
 /// Forward-only migrations. Index i takes the database from version i to i+1.
-const MIGRATIONS: &[&str] = &["
+const MIGRATIONS: &[&str] = &[
+    "
     CREATE TABLE events (
         id          INTEGER PRIMARY KEY,
         session_id  TEXT NOT NULL,
@@ -20,7 +21,11 @@ const MIGRATIONS: &[&str] = &["
     );
     CREATE INDEX events_session ON events (session_id, ts_ms, id);
     CREATE INDEX events_tool_use ON events (tool_use_id) WHERE tool_use_id IS NOT NULL;
-"];
+",
+    "
+    ALTER TABLE events ADD COLUMN duration_ms INTEGER;
+",
+];
 
 pub struct Store {
     conn: Connection,
@@ -44,8 +49,8 @@ impl Store {
     pub fn insert(&self, e: &Event) -> Result<()> {
         self.conn
             .prepare_cached(
-                "INSERT INTO events (session_id, event, tool_name, tool_use_id, ts_ms, cwd, payload)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                "INSERT INTO events (session_id, event, tool_name, tool_use_id, ts_ms, cwd, duration_ms, payload)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             )?
             .execute(params![
                 e.session_id,
@@ -54,6 +59,7 @@ impl Store {
                 e.tool_use_id,
                 e.ts_ms,
                 e.cwd,
+                e.duration_ms,
                 e.payload
             ])?;
         Ok(())
@@ -68,7 +74,7 @@ impl Store {
     /// Events of one session in recording order.
     pub fn session_events(&self, session_id: &str) -> Result<Vec<Event>> {
         let mut stmt = self.conn.prepare(
-            "SELECT session_id, event, tool_name, tool_use_id, ts_ms, cwd, payload
+            "SELECT session_id, event, tool_name, tool_use_id, ts_ms, cwd, duration_ms, payload
              FROM events WHERE session_id = ?1 ORDER BY ts_ms, id",
         )?;
         let rows = stmt.query_map([session_id], |r| {
@@ -79,7 +85,8 @@ impl Store {
                 tool_use_id: r.get(3)?,
                 ts_ms: r.get(4)?,
                 cwd: r.get(5)?,
-                payload: r.get(6)?,
+                duration_ms: r.get(6)?,
+                payload: r.get(7)?,
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
@@ -126,6 +133,7 @@ mod tests {
             tool_use_id: None,
             ts_ms: ts,
             cwd: Some("/work".into()),
+            duration_ms: None,
             payload: format!(r#"{{"hook_event_name":"{name}"}}"#),
         }
     }
@@ -183,6 +191,14 @@ mod tests {
         assert_eq!(user_version(&conn).unwrap(), 0);
         migrate(&conn, MIGRATIONS.len()).unwrap();
         assert_eq!(user_version(&conn).unwrap(), MIGRATIONS.len());
+    }
+
+    #[test]
+    fn a_v1_database_gains_the_duration_column() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate(&conn, 1).unwrap();
+        migrate(&conn, MIGRATIONS.len()).unwrap();
+        conn.prepare("SELECT duration_ms FROM events").unwrap();
     }
 
     #[test]

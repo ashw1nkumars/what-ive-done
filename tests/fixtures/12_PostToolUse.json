@@ -1,0 +1,18 @@
+{
+  "session_id": "sess-fixture-1",
+  "transcript_path": "/work/demo/.transcript.jsonl",
+  "cwd": "/work/demo",
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Edit",
+  "tool_input": {
+    "file_path": "/work/demo/src/main.rs",
+    "old_string": "fn main() {}",
+    "new_string": "fn main() { println!(\"hi\"); }"
+  },
+  "tool_response": {
+    "filePath": "/work/demo/src/main.rs",
+    "type": "update"
+  },
+  "tool_use_id": "toolu_fx03",
+  "duration_ms": 15
+}

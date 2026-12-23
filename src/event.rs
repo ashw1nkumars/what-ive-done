@@ -11,6 +11,8 @@ pub struct Event {
     pub tool_use_id: Option<String>,
     pub ts_ms: i64,
     pub cwd: Option<String>,
+    /// Tool execution time reported by the agent on post-tool events.
+    pub duration_ms: Option<i64>,
     /// The payload as JSON text, already redacted.
     pub payload: String,
 }
@@ -30,6 +32,10 @@ impl Event {
             tool_use_id: text(&value, "tool_use_id"),
             ts_ms,
             cwd: text(&value, "cwd"),
+            duration_ms: value
+                .get("duration_ms")
+                .and_then(Value::as_f64)
+                .map(|d| d.round() as i64),
             payload: value.to_string(),
         })
     }
@@ -58,7 +64,14 @@ mod tests {
         assert_eq!(e.tool_use_id.as_deref(), Some("toolu_1"));
         assert_eq!(e.cwd.as_deref(), Some("/work/app"));
         assert_eq!(e.ts_ms, 42);
+        assert_eq!(e.duration_ms, None);
         assert_eq!(e.payload_json()["tool_input"]["command"], "ls");
+    }
+
+    #[test]
+    fn reads_the_reported_duration() {
+        let raw = r#"{"session_id":"s","hook_event_name":"PostToolUse","duration_ms":12}"#;
+        assert_eq!(Event::parse(raw, 1).unwrap().duration_ms, Some(12));
     }
 
     #[test]
