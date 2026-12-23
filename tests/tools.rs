@@ -110,7 +110,7 @@ fn serve_exposes_a_read_only_timeline_on_loopback() {
 
     let (status, page) = server.get("/");
     assert!(status.contains("200"));
-    assert!(page.contains("<title>wid</title>"));
+    assert!(page.contains("<title>what-ive-done</title>"));
 
     let (_, body) = server.get("/api/sessions");
     let sessions: Value = serde_json::from_str(&body).unwrap();

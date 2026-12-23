@@ -11,7 +11,7 @@ use crate::api::{self, ApiError};
 use crate::store::Store;
 use crate::Result;
 
-const PAGE: &str = include_str!("serve.html");
+const PAGE: &str = include_str!(concat!(env!("OUT_DIR"), "/index.html"));
 
 /// Serve the read-only timeline on 127.0.0.1 until the process is stopped.
 /// Port 0 picks a free port. `ready` is called once with the bound port.
