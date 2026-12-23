@@ -2,6 +2,10 @@
 
 A flight recorder for Claude Code. It stores every hook event of a session in a SQLite file inside your project, so you can see afterwards exactly what the agent did. Secrets are redacted before anything touches disk.
 
+<p align="center"><img src="docs/identity/reel.svg" alt="what-ive-done identity reel" width="100%"></p>
+
+Identity reel, also as [MP4](docs/identity/reel.mp4).
+
 The binary is `wid`. It observes and records, and never interferes: `wid record` always exits 0 and prints nothing, so it cannot change what the agent does.
 
 ## Quick start
